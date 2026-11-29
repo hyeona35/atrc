@@ -37,6 +37,7 @@ export interface XTimelineItem {
   url: string;
   sourceChannel: XFeedSourceChannel;
   sourceLabel: string;
+  isCustom?: boolean;
   metrics: {
     likeCount: number;
     retweetCount: number;

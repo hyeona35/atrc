@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { LiveFrontierModel } from "@/lib/server/liveIntel";
 import {
   AUDIT_CHANGELOG,
@@ -10,9 +10,21 @@ import {
   type MacroIndicatorItem,
 } from "@/lib/data/eventHorizonData";
 import { TextField } from "@/components/ui";
-import { IconChevronDown, IconChevronRight, IconSliders } from "@/components/ui/icons";
+import {
+  IconBookmark,
+  IconChevronDown,
+  IconChevronRight,
+  IconSliders,
+} from "@/components/ui/icons";
+import { useToast } from "@/context/OverlayContext";
 import { triggerHaptic } from "@/lib/haptics";
+import {
+  ATRC_STORE_EVENT,
+  readSavedModels,
+  toggleSavedModel,
+} from "@/lib/storage/atrcStore";
 import { IntelligenceVelocityChart } from "./IntelligenceVelocityChart";
+import { ModelParetoChart } from "./ModelParetoChart";
 import {
   BenchmarkObservatoryChart,
   MacroIndicatorsChart,
@@ -68,6 +80,32 @@ export function FrontierModelsSection({
   const [inputMillion, setInputMillion] = useState<number>(25);
   const [outputMillion, setOutputMillion] = useState<number>(5);
   const [comparedIds, setComparedIds] = useState<string[]>([]);
+  const [savedModelIds, setSavedModelIds] = useState<string[]>([]);
+  const { showToast } = useToast();
+
+  useEffect(() => {
+    const syncSaved = () =>
+      setSavedModelIds(readSavedModels().map((m) => m.id));
+    const t = window.setTimeout(syncSaved, 0);
+    window.addEventListener(ATRC_STORE_EVENT, syncSaved);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener(ATRC_STORE_EVENT, syncSaved);
+    };
+  }, []);
+
+  const handleToggleSaveModel = (model: LiveFrontierModel) => {
+    triggerHaptic("selection");
+    const saved = toggleSavedModel(model);
+    setSavedModelIds(readSavedModels().map((m) => m.id));
+    showToast({
+      title: saved ? "관심 모델 저장됨" : "관심 모델 해제됨",
+      description: saved
+        ? `${model.name}이(가) 전체보기 > 통합 저장함에 보관되었습니다.`
+        : `${model.name}을(를) 저장함에서 제거했습니다.`,
+      variant: "info",
+    });
+  };
 
   const toggleCompareModel = (id: string) => {
     triggerHaptic("selection");
@@ -393,18 +431,45 @@ export function FrontierModelsSection({
                         </td>
                         {!compactPreview && (
                           <td className="py-3 pe-5 text-end">
-                            <button
-                              type="button"
-                              aria-pressed={isCompared}
-                              onClick={() => toggleCompareModel(model.id)}
-                              className={`min-h-9 px-2.5 rounded-xl text-[11px] font-semibold border transition-colors pst-press ${
-                                isCompared
-                                  ? "bg-primary text-primary-content border-primary"
-                                  : "border-base-content/15 text-base-content/75 hover:text-base-content"
-                              }`}
-                            >
-                              {isCompared ? "선택됨" : "+ 비교"}
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                aria-pressed={savedModelIds.includes(model.id)}
+                                aria-label={
+                                  savedModelIds.includes(model.id)
+                                    ? `${model.name} 저장 해제`
+                                    : `${model.name} 저장`
+                                }
+                                title={
+                                  savedModelIds.includes(model.id)
+                                    ? "저장됨"
+                                    : "관심 모델 저장"
+                                }
+                                onClick={() => handleToggleSaveModel(model)}
+                                className={`min-w-11 min-h-11 rounded-xl inline-flex items-center justify-center transition-colors pst-press ${
+                                  savedModelIds.includes(model.id)
+                                    ? "text-primary bg-primary/10"
+                                    : "text-base-content/55 hover:text-base-content hover:bg-base-content/5"
+                                }`}
+                              >
+                                <IconBookmark
+                                  className="w-4 h-4"
+                                  filled={savedModelIds.includes(model.id)}
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                aria-pressed={isCompared}
+                                onClick={() => toggleCompareModel(model.id)}
+                                className={`min-h-11 px-2.5 rounded-xl text-[11px] font-semibold border transition-colors pst-press ${
+                                  isCompared
+                                    ? "bg-primary text-primary-content border-primary"
+                                    : "border-base-content/15 text-base-content/75 hover:text-base-content"
+                                }`}
+                              >
+                                {isCompared ? "선택됨" : "+ 비교"}
+                              </button>
+                            </div>
                           </td>
                         )}
                       </tr>
@@ -501,6 +566,15 @@ export function FrontierModelsSection({
               })}
             </div>
           </div>
+        )}
+
+        {/* Frontier Model Price-vs-Context/Efficiency Pareto Scatter Chart */}
+        {!compactPreview && liveModels.length > 0 && (
+          <ModelParetoChart
+            liveModels={liveModels}
+            comparedIds={comparedIds}
+            onToggleCompare={toggleCompareModel}
+          />
         )}
       </div>
 
