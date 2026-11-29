@@ -21,52 +21,14 @@ import {
 } from "@/components/ui/icons";
 import { useToast } from "@/context/OverlayContext";
 import { triggerHaptic } from "@/lib/haptics";
-
-const BOOKMARK_STORAGE_KEY = "eh_signal_bookmarks_v1";
-const WATCHLIST_STORAGE_KEY = "eh_watchlist_keywords_v1";
-const DEFAULT_WATCHLIST_KEYWORDS = ["Opus", "METR", "ARC-AGI", "Mistral"];
-
-function readBookmarkedIds(): string[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(BOOKMARK_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed.filter((x) => typeof x === "string") as string[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeBookmarkedIds(ids: string[]) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(BOOKMARK_STORAGE_KEY, JSON.stringify(ids.slice(-100)));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
-function readWatchlistKeywords(): string[] {
-  if (typeof window === "undefined") return DEFAULT_WATCHLIST_KEYWORDS;
-  try {
-    const raw = window.localStorage.getItem(WATCHLIST_STORAGE_KEY);
-    if (raw === null) return DEFAULT_WATCHLIST_KEYWORDS;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed.filter((x) => typeof x === "string") as string[]) : [];
-  } catch {
-    return DEFAULT_WATCHLIST_KEYWORDS;
-  }
-}
-
-function writeWatchlistKeywords(keywords: string[]) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(keywords.slice(0, 20)));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
+import {
+  ATRC_STORE_EVENT,
+  DEFAULT_WATCHLIST_KEYWORDS,
+  readSavedSignalIds,
+  readWatchlistKeywords,
+  toggleSavedSignal,
+  writeWatchlistKeywords,
+} from "@/lib/storage/atrcStore";
 
 function findMatchedWatchlistKeyword(item: LiveSignalItem, keywords: string[]): string | null {
   if (keywords.length === 0) return null;
@@ -95,7 +57,7 @@ function formatRelativeKoreanTime(iso: string, nowMs: number): string {
   ).padStart(2, "0")}`;
 }
 
-type CategoryFilter = "all" | "official" | "paper" | "ecosystem" | "watchlist" | "saved";
+type CategoryFilter = "all" | "new" | "official" | "paper" | "ecosystem" | "watchlist" | "saved";
 
 export interface SignalRadarColumnProps {
   signals: LiveSignalItem[];
@@ -110,6 +72,8 @@ export interface SignalRadarColumnProps {
   resummarizingId: string | null;
   compactPreview?: boolean;
   onViewAllSignals?: () => void;
+  newSignalIds?: Set<string>;
+  onMarkAllSeen?: () => void;
 }
 
 export function SignalRadarColumn({
@@ -125,6 +89,8 @@ export function SignalRadarColumn({
   resummarizingId,
   compactPreview = false,
   onViewAllSignals,
+  newSignalIds,
+  onMarkAllSeen,
 }: SignalRadarColumnProps) {
   const [nowMs, setNowMs] = useState<number>(BASELINE_ANCHOR_MS);
   const [category, setCategory] = useState<CategoryFilter>("all");
@@ -141,12 +107,17 @@ export function SignalRadarColumn({
   const { showToast } = useToast();
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    const syncLocal = () => {
       setNowMs(Date.now());
-      setBookmarkedIds(readBookmarkedIds());
+      setBookmarkedIds(readSavedSignalIds());
       setWatchlistKeywords(readWatchlistKeywords());
-    }, 0);
-    return () => window.clearTimeout(timer);
+    };
+    const timer = window.setTimeout(syncLocal, 0);
+    window.addEventListener(ATRC_STORE_EVENT, syncLocal);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(ATRC_STORE_EVENT, syncLocal);
+    };
   }, [signals]);
 
   const handleAddWatchlistKeyword = (e: React.FormEvent) => {
@@ -171,20 +142,16 @@ export function SignalRadarColumn({
     triggerHaptic("selection");
   };
 
-  const toggleBookmark = (id: string) => {
+  const toggleBookmark = (item: LiveSignalItem) => {
     triggerHaptic("selection");
-    setBookmarkedIds((prev) => {
-      const exists = prev.includes(id);
-      const next = exists ? prev.filter((item) => item !== id) : [...prev, id];
-      writeBookmarkedIds(next);
-      showToast({
-        title: exists ? "저장함에서 제거됨" : "저장함에 보관됨",
-        description: exists
-          ? "관심 시그널 북마크를 해제했습니다."
-          : "브라우저 로컬 저장함에 시그널을 보관했습니다.",
-        variant: "info",
-      });
-      return next;
+    const savedNow = toggleSavedSignal(item);
+    setBookmarkedIds(readSavedSignalIds());
+    showToast({
+      title: savedNow ? "통합 저장함에 보관됨" : "저장함에서 제거됨",
+      description: savedNow
+        ? "전체보기 > 통합 저장함에서 언제든 다시 확인할 수 있습니다."
+        : "관심 시그널 북마크를 해제했습니다.",
+      variant: "info",
     });
   };
 
@@ -241,11 +208,22 @@ export function SignalRadarColumn({
     [signals, excludeHype, watchlistKeywords]
   );
 
+  const newMatchedCount = useMemo(() => {
+    if (!newSignalIds || newSignalIds.size === 0) return 0;
+    return signals.filter(
+      (item) =>
+        (!excludeHype || !item.isHypeWarning) && newSignalIds.has(item.id)
+    ).length;
+  }, [signals, excludeHype, newSignalIds]);
+
   const filteredSignals = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const base = signals.filter((item) => {
       if (category === "saved") {
         if (!bookmarkedIds.includes(item.id)) return false;
+      } else if (category === "new") {
+        if (excludeHype && item.isHypeWarning) return false;
+        if (!newSignalIds?.has(item.id)) return false;
       } else if (category === "watchlist") {
         if (excludeHype && item.isHypeWarning) return false;
         if (!findMatchedWatchlistKeyword(item, watchlistKeywords)) return false;
@@ -262,7 +240,16 @@ export function SignalRadarColumn({
       );
     });
     return compactPreview ? base.slice(0, 5) : base;
-  }, [signals, excludeHype, category, searchQuery, compactPreview, bookmarkedIds, watchlistKeywords]);
+  }, [
+    signals,
+    excludeHype,
+    category,
+    searchQuery,
+    compactPreview,
+    bookmarkedIds,
+    watchlistKeywords,
+    newSignalIds,
+  ]);
 
   return (
     <section
@@ -356,16 +343,19 @@ export function SignalRadarColumn({
             >
               {(
                 [
-                  { id: "all", label: "전체" },
-                  { id: "official", label: "공식 발표" },
-                  { id: "paper", label: "검증 · 평가" },
-                  { id: "ecosystem", label: "생태계 · OSS" },
-                  { id: "watchlist", label: `관심 키워드 (${watchlistMatchedCount})` },
+                  { id: "all" as const, label: "전체" },
+                  ...(newMatchedCount > 0
+                    ? [{ id: "new" as const, label: `신규 (${newMatchedCount})` }]
+                    : []),
+                  { id: "official" as const, label: "공식 발표" },
+                  { id: "paper" as const, label: "검증 · 평가" },
+                  { id: "ecosystem" as const, label: "생태계 · OSS" },
+                  { id: "watchlist" as const, label: `관심 키워드 (${watchlistMatchedCount})` },
                   {
-                    id: "saved",
+                    id: "saved" as const,
                     label: `저장함 (${bookmarkedIds.filter((id) => signals.some((s) => s.id === id)).length})`,
                   },
-                ] as const
+                ]
               ).map((tab) => {
                 const active = category === tab.id;
                 return (
@@ -387,6 +377,19 @@ export function SignalRadarColumn({
                   </button>
                 );
               })}
+              {newMatchedCount > 0 && onMarkAllSeen && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic("light");
+                    onMarkAllSeen();
+                    if (category === "new") setCategory("all");
+                  }}
+                  className="min-h-11 px-2.5 text-xs font-semibold text-base-content/65 hover:text-base-content transition-colors pst-press"
+                >
+                  모두 읽음
+                </button>
+              )}
             </div>
 
             <Switch
@@ -561,6 +564,11 @@ export function SignalRadarColumn({
                       >
                         {item.signalGrade}
                       </span>
+                      {newSignalIds?.has(item.id) && (
+                        <span className="font-mono font-bold text-primary">
+                          NEW
+                        </span>
+                      )}
                       {matchedKw && (
                         <span className="font-semibold text-primary">
                           · 관심: {matchedKw}
@@ -627,7 +635,7 @@ export function SignalRadarColumn({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => toggleBookmark(item.id)}
+                          onClick={() => toggleBookmark(item)}
                           aria-pressed={bookmarkedIds.includes(item.id)}
                           aria-label={bookmarkedIds.includes(item.id) ? "저장 해제" : "저장"}
                           title={bookmarkedIds.includes(item.id) ? "저장됨" : "저장"}

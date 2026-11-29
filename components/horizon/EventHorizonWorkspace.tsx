@@ -12,11 +12,14 @@ import type {
 } from "@/components/ui";
 import {
   IconArrowPath,
+  IconBookmark,
   IconChart,
   IconCompass,
+  IconDocument,
   IconDownload,
   IconGrid,
   IconLayers,
+  IconMenu,
   IconSparkles,
   IconUser,
 } from "@/components/ui/icons";
@@ -33,20 +36,34 @@ import {
   summarizeWithBestEngine,
   useOnDeviceAi,
 } from "@/lib/ai/onDeviceLlm";
-import { triggerPwaInstallPrompt } from "@/lib/pwaInstall";
+import { triggerPwaInstallPrompt, usePwaInstall } from "@/lib/pwaInstall";
+import {
+  ATRC_STORE_EVENT,
+  computeNewSignalIds,
+  dispatchKeywordBrowserNotifications,
+  initializeSessionVisitTracker,
+  markSignalsAsSeen,
+  matchSignalWatchlist,
+  readVisitState,
+  readWatchlistKeywords,
+  syncLegacySignalSnapshots,
+  type VisitDeltaState,
+} from "@/lib/storage/atrcStore";
 import { HeroMultiClock } from "./HeroMultiClock";
 import { IntelligenceVelocityChart } from "./IntelligenceVelocityChart";
 import { SignalRadarColumn } from "./SignalRadarColumn";
 import { FrontierModelsSection, MacroFutureSection } from "./CoreMetricsColumn";
 import { PersonalXFeedSection } from "./PersonalXFeedSection";
 import { OnDeviceAiModalBody } from "./OnDeviceAiPanel";
+import { AllMenuSection, type AllMenuTab } from "./AllMenuSection";
 
 export type HorizonSectionId =
   | "overview"
   | "signals"
   | "x-feed"
   | "models"
-  | "macro";
+  | "macro"
+  | "more";
 
 export const HORIZON_PAGE_CONFIG: {
   pageTitle: string;
@@ -82,6 +99,11 @@ export const HORIZON_PAGE_CONFIG: {
       badge: "12대 지표",
       description: "설비투자·고용 전환 12대 지표 및 바이오·인프라 마일스톤",
     },
+    more: {
+      title: "전체보기",
+      badge: "도구 · 보관함",
+      description: "통합 저장함, 오늘의 브리핑 리포트, 키워드 알림 및 JSON 설정 백업",
+    },
   },
 };
 
@@ -116,16 +138,16 @@ const SIDEBAR_NAV_ITEMS: SidebarNavItem[] = [
     icon: <IconChart className="w-5 h-5" />,
     activeIcon: <IconChart className="w-5 h-5" filled />,
   },
+  {
+    id: "more",
+    label: "전체보기",
+    icon: <IconMenu className="w-5 h-5" />,
+    activeIcon: <IconMenu className="w-5 h-5" filled />,
+  },
 ];
 
-// Strictly 5 items (pstui Mobile TabBar rule: 3~5 items max)
+// Strictly 5 items (pstui Mobile TabBar rule: 3~5 items max; Overview/Home moved to top Home button)
 const MOBILE_TAB_ITEMS: BottomBarItem[] = [
-  {
-    id: "overview",
-    label: "요약",
-    icon: <IconGrid className="w-5 h-5" />,
-    activeIcon: <IconGrid className="w-5 h-5" filled />,
-  },
   {
     id: "signals",
     label: "시그널",
@@ -149,6 +171,12 @@ const MOBILE_TAB_ITEMS: BottomBarItem[] = [
     label: "거시",
     icon: <IconChart className="w-5 h-5" />,
     activeIcon: <IconChart className="w-5 h-5" filled />,
+  },
+  {
+    id: "more",
+    label: "전체보기",
+    icon: <IconMenu className="w-5 h-5" />,
+    activeIcon: <IconMenu className="w-5 h-5" filled />,
   },
 ];
 
@@ -206,6 +234,7 @@ export function EventHorizonWorkspace({
 }: EventHorizonWorkspaceProps) {
   const [activeSection, setActiveSection] =
     useState<HorizonSectionId>(initialSection);
+  const [allMenuTab, setAllMenuTab] = useState<AllMenuTab>("saved");
   const [sectionHistory, setSectionHistory] = useState<HorizonSectionId[]>([]);
   const [hasBrowserBack, setHasBrowserBack] = useState<boolean>(false);
   const [signals, setSignals] = useState<LiveSignalItem[]>([]);
@@ -224,8 +253,15 @@ export function EventHorizonWorkspace({
   >(undefined);
   const [isLoadingIntel, setIsLoadingIntel] = useState<boolean>(true);
   const [resummarizingId, setResummarizingId] = useState<string | null>(null);
+  const [visitState, setVisitState] = useState<VisitDeltaState>({
+    lastVisitedIso: null,
+    previousVisitedIso: null,
+    seenSignalIds: [],
+  });
+  const [watchlistKeywords, setWatchlistKeywords] = useState<string[]>([]);
 
   const aiStatus = useOnDeviceAi();
+  const pwaState = usePwaInstall();
   const { openModal } = useModal();
   const { showToast } = useToast();
 
@@ -242,9 +278,39 @@ export function EventHorizonWorkspace({
     }
     const timer = window.setTimeout(() => {
       setHasBrowserBack(sameOriginReferrer && window.history.length > 1);
+      setVisitState(initializeSessionVisitTracker());
+      setWatchlistKeywords(readWatchlistKeywords());
     }, 0);
-    return () => window.clearTimeout(timer);
+    const syncStore = () => {
+      setVisitState(readVisitState());
+      setWatchlistKeywords(readWatchlistKeywords());
+    };
+    window.addEventListener(ATRC_STORE_EVENT, syncStore);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(ATRC_STORE_EVENT, syncStore);
+    };
   }, []);
+
+  const newSignalIds = useMemo(
+    () => computeNewSignalIds(signals, visitState),
+    [signals, visitState]
+  );
+
+  const newWatchlistCount = useMemo(() => {
+    if (newSignalIds.size === 0 || watchlistKeywords.length === 0) return 0;
+    return signals.filter(
+      (s) =>
+        !s.isHypeWarning &&
+        newSignalIds.has(s.id) &&
+        matchSignalWatchlist(s, watchlistKeywords) !== null
+    ).length;
+  }, [signals, newSignalIds, watchlistKeywords]);
+
+  const handleMarkAllSignalsSeen = useCallback(() => {
+    markSignalsAsSeen(signals.map((s) => s.id));
+    setVisitState(readVisitState());
+  }, [signals]);
 
   const fetchLiveIntel = useCallback(
     async (forceRefresh = false, silent = false) => {
@@ -268,6 +334,22 @@ export function EventHorizonWorkspace({
         setLiveStats(payload.stats);
         if (mergedSignals.length > 0) {
           writeOfflineSnapshot(payload);
+          syncLegacySignalSnapshots(mergedSignals);
+
+          // Seed initial visit seen-list quietly for first-time visitors so next visit tracks true deltas
+          const currentVisit = readVisitState();
+          if (
+            !currentVisit.previousVisitedIso &&
+            currentVisit.seenSignalIds.length === 0
+          ) {
+            markSignalsAsSeen(mergedSignals.map((s) => s.id));
+            setVisitState(readVisitState());
+          } else {
+            dispatchKeywordBrowserNotifications(
+              mergedSignals,
+              readWatchlistKeywords()
+            );
+          }
         }
 
         if (forceRefresh) {
@@ -500,7 +582,8 @@ export function EventHorizonWorkspace({
         sectionId === "signals" ||
         sectionId === "x-feed" ||
         sectionId === "models" ||
-        sectionId === "macro"
+        sectionId === "macro" ||
+        sectionId === "more"
       ) {
         if (sectionId !== activeSection) {
           setSectionHistory((prev) => [...prev.slice(-19), activeSection]);
@@ -516,6 +599,14 @@ export function EventHorizonWorkspace({
       }
     },
     [activeSection]
+  );
+
+  const openMoreTab = useCallback(
+    (tab: AllMenuTab) => {
+      setAllMenuTab(tab);
+      handleSelectSection("more");
+    },
+    [handleSelectSection]
   );
 
   const canGoBack = sectionHistory.length > 0 || hasBrowserBack;
@@ -543,7 +634,7 @@ export function EventHorizonWorkspace({
     () => [
       {
         id: "nav-overview",
-        title: "관측 요약으로 이동",
+        title: "관측 요약(홈)으로 이동",
         category: "화면 이동",
         icon: <IconGrid className="w-4 h-4" />,
         keywords: ["home", "overview", "agi", "rsi", "시계", "요약"],
@@ -562,15 +653,15 @@ export function EventHorizonWorkspace({
         title: "주요 인물 X(트위터) 모아보기 열기",
         category: "화면 이동",
         icon: <IconUser className="w-4 h-4" />,
-        keywords: ["x", "twitter", "트위터", "인물", "api", "쿠키"],
+        keywords: ["x", "twitter", "트위터", "인물", "bluesky", "커스텀"],
         onSelect: () => handleSelectSection("x-feed"),
       },
       {
         id: "nav-models",
-        title: "프론티어 지능 및 벤치마크 열기",
+        title: "프론티어 지능 · Pareto 효율 차트 열기",
         category: "화면 이동",
         icon: <IconLayers className="w-4 h-4" />,
-        keywords: ["models", "metr", "arc", "openrouter", "모델", "벤치마크"],
+        keywords: ["models", "metr", "arc", "pareto", "openrouter", "모델", "벤치마크"],
         onSelect: () => handleSelectSection("models"),
       },
       {
@@ -580,6 +671,30 @@ export function EventHorizonWorkspace({
         icon: <IconChart className="w-4 h-4" />,
         keywords: ["macro", "ubi", "employment", "거시", "고용"],
         onSelect: () => handleSelectSection("macro"),
+      },
+      {
+        id: "nav-saved",
+        title: "통합 저장함 열기 (시그널 · X · 모델)",
+        category: "전체보기 · 도구",
+        icon: <IconBookmark className="w-4 h-4" />,
+        keywords: ["saved", "bookmark", "저장함", "북마크", "보관함"],
+        onSelect: () => openMoreTab("saved"),
+      },
+      {
+        id: "nav-briefing",
+        title: "오늘의 AI 브리핑 리포트 생성",
+        category: "전체보기 · 도구",
+        icon: <IconDocument className="w-4 h-4" />,
+        keywords: ["briefing", "report", "markdown", "브리핑", "리포트", "복사"],
+        onSelect: () => openMoreTab("briefing"),
+      },
+      {
+        id: "nav-alerts-backup",
+        title: "키워드 알림 · JSON 백업/복원 열기",
+        category: "전체보기 · 도구",
+        icon: <IconMenu className="w-4 h-4" />,
+        keywords: ["alert", "notification", "backup", "json", "알림", "백업", "복원"],
+        onSelect: () => openMoreTab("settings"),
       },
       {
         id: "action-sync",
@@ -612,6 +727,7 @@ export function EventHorizonWorkspace({
     ],
     [
       handleSelectSection,
+      openMoreTab,
       fetchLiveIntel,
       handleQuickInstallPwa,
       handleOpenAiModal,
@@ -634,6 +750,8 @@ export function EventHorizonWorkspace({
       minimalHeader
       canGoBack={canGoBack}
       onGoBack={handleGoBack}
+      onGoHome={() => handleSelectSection("overview")}
+      isHomeActive={activeSection === "overview"}
       onOpenInfoModal={handleOpenAiModal}
       infoIndicatorActive={isLoadingIntel}
       commandItems={commandItems}
@@ -645,6 +763,50 @@ export function EventHorizonWorkspace({
               liveStats={liveStats}
               predictionMarkets={predictionMarkets}
             />
+
+            {newSignalIds.size > 0 && (
+              <div className="py-3.5 border-y border-base-content/12 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                <p className="text-base-content">
+                  <span className="font-mono font-bold text-primary">NEW</span>{" "}
+                  마지막 방문 이후 신규 시그널{" "}
+                  <strong className="font-mono tabular-nums">
+                    {newSignalIds.size}건
+                  </strong>
+                  {newWatchlistCount > 0 ? (
+                    <>
+                      {" "}
+                      · 관심 키워드 일치{" "}
+                      <strong className="font-mono tabular-nums text-primary">
+                        {newWatchlistCount}건
+                      </strong>
+                    </>
+                  ) : null}
+                </p>
+                <div className="flex flex-wrap items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openMoreTab("briefing")}
+                    className="min-h-11 px-1 font-semibold text-primary hover:underline underline-offset-4 pst-press"
+                  >
+                    브리핑 보기
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSection("signals")}
+                    className="min-h-11 px-1 font-semibold text-base-content/80 hover:text-base-content pst-press"
+                  >
+                    신규 시그널
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleMarkAllSignalsSeen}
+                    className="min-h-11 px-1 font-semibold text-base-content/55 hover:text-base-content pst-press"
+                  >
+                    읽음 처리
+                  </button>
+                </div>
+              </div>
+            )}
 
             <IntelligenceVelocityChart
               compact
@@ -664,6 +826,8 @@ export function EventHorizonWorkspace({
               resummarizingId={resummarizingId}
               compactPreview
               onViewAllSignals={() => handleSelectSection("signals")}
+              newSignalIds={newSignalIds}
+              onMarkAllSeen={handleMarkAllSignalsSeen}
             />
 
             <FrontierModelsSection
@@ -689,6 +853,8 @@ export function EventHorizonWorkspace({
             onRefreshLive={() => fetchLiveIntel(true, false)}
             onResummarizeItem={handleResummarizeItem}
             resummarizingId={resummarizingId}
+            newSignalIds={newSignalIds}
+            onMarkAllSeen={handleMarkAllSignalsSeen}
           />
         )}
 
@@ -702,6 +868,24 @@ export function EventHorizonWorkspace({
         )}
 
         {activeSection === "macro" && <MacroFutureSection />}
+
+        {activeSection === "more" && (
+          <AllMenuSection
+            activeTab={allMenuTab}
+            onTabChange={setAllMenuTab}
+            signals={signals}
+            predictionMarkets={predictionMarkets}
+            dailyDigestKo={dailyDigestKo}
+            newSignalIds={newSignalIds}
+            isLoadingIntel={isLoadingIntel}
+            isStandalonePwa={pwaState.isStandalone}
+            onGoHome={() => handleSelectSection("overview")}
+            onNavigateSection={(sec) => handleSelectSection(sec)}
+            onOpenAiModal={handleOpenAiModal}
+            onInstallPwa={() => void handleQuickInstallPwa()}
+            onForceRefresh={() => void fetchLiveIntel(true, false)}
+          />
+        )}
       </div>
     </AppShell>
   );

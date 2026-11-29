@@ -19,19 +19,32 @@ import {
 import { Button, EmptyState, Switch, TextField } from "@/components/ui";
 import {
   IconArrowPath,
+  IconBookmark,
   IconCheckCircle,
   IconChevronDown,
   IconClipboard,
   IconExternalLink,
   IconLock,
+  IconPlus,
   IconSparkles,
   IconTrash,
 } from "@/components/ui/icons";
 import { useModal, useToast } from "@/context/OverlayContext";
 import { triggerHaptic } from "@/lib/haptics";
+import {
+  ATRC_STORE_EVENT,
+  MAX_CUSTOM_FEEDS,
+  addCustomFeed,
+  readCustomFeeds,
+  readSavedSocialPosts,
+  removeCustomFeed,
+  toggleSavedSocialPost,
+  type CustomFeedKind,
+  type CustomFeedSource,
+} from "@/lib/storage/atrcStore";
 
 type TierFilter = "all" | "S" | "A" | "B" | "C" | "D";
-type ChannelFilter = "all" | "x" | "bluesky" | "rss";
+type ChannelFilter = "all" | "x" | "bluesky" | "rss" | "custom";
 
 function formatRelativeTime(iso: string, nowMs: number): string {
   const parsed = Date.parse(iso);
@@ -62,6 +75,10 @@ export function PersonalXFeedSection() {
   const [feedMode, setFeedMode] = useState<XFeedMode>("open-hybrid");
   const [activeChannels, setActiveChannels] = useState<string[]>([]);
   const [tweets, setTweets] = useState<XTimelineItem[]>([]);
+  const [customTweets, setCustomTweets] = useState<XTimelineItem[]>([]);
+  const [customFeeds, setCustomFeeds] = useState<CustomFeedSource[]>([]);
+  const [customErrors, setCustomErrors] = useState<Record<string, string>>({});
+  const [savedSocialIds, setSavedSocialIds] = useState<string[]>([]);
   const [apiNotice, setApiNotice] = useState<string | undefined>(undefined);
   const [updatedAtIso, setUpdatedAtIso] = useState<string | undefined>(
     undefined
@@ -73,8 +90,13 @@ export function PersonalXFeedSection() {
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   const [isLoadingFeed, setIsLoadingFeed] = useState<boolean>(true);
+  const [isLoadingCustom, setIsLoadingCustom] = useState<boolean>(false);
   const [isSavingKey, setIsSavingKey] = useState<boolean>(false);
   const [showKeyPanel, setShowKeyPanel] = useState<boolean>(false);
+  const [showCustomPanel, setShowCustomPanel] = useState<boolean>(false);
+  const [customKind, setCustomKind] = useState<CustomFeedKind>("bluesky");
+  const [customValue, setCustomValue] = useState<string>("");
+  const [customLabel, setCustomLabel] = useState<string>("");
   const [showSetupGuide, setShowSetupGuide] = useState<boolean>(false);
   const [expandedTweetId, setExpandedTweetId] = useState<string | null>(null);
   const [resummarizingId, setResummarizingId] = useState<string | null>(null);
@@ -84,9 +106,74 @@ export function PersonalXFeedSection() {
   const { showToast } = useToast();
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setNowMs(Date.now()), 0);
-    return () => window.clearTimeout(timer);
-  }, [tweets]);
+    const syncStore = () => {
+      setNowMs(Date.now());
+      setCustomFeeds(readCustomFeeds());
+      setSavedSocialIds(readSavedSocialPosts().map((p) => p.id));
+    };
+    const timer = window.setTimeout(syncStore, 0);
+    window.addEventListener(ATRC_STORE_EVENT, syncStore);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(ATRC_STORE_EVENT, syncStore);
+    };
+  }, [tweets, customTweets]);
+
+  const requestCustomFeedData = useCallback(
+    async (sources: CustomFeedSource[], forceRefresh = false) => {
+      if (sources.length === 0) {
+        return {
+          tweets: [] as XTimelineItem[],
+          errors: {} as Record<string, string>,
+        };
+      }
+      const res = await fetch("/api/x-feed/custom", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sources, forceRefresh }),
+      });
+      if (!res.ok) return null;
+      const json = (await res.json()) as {
+        ok?: boolean;
+        tweets?: XTimelineItem[];
+        errors?: Array<{ id: string; reason: string }>;
+      };
+      const localCache = readCachedLocalSummaries();
+      const merged = (json.tweets ?? []).map((tw) => {
+        const hit = localCache[`x-${tw.id}`];
+        return hit
+          ? { ...tw, summaryKo: hit.summaryKo, summarizedBy: hit.engine }
+          : tw;
+      });
+      const errMap: Record<string, string> = {};
+      for (const err of json.errors ?? []) {
+        errMap[err.id] = err.reason;
+      }
+      return { tweets: merged, errors: errMap };
+    },
+    []
+  );
+
+  const fetchCustomFeedData = useCallback(
+    async (sources: CustomFeedSource[], forceRefresh = false) => {
+      if (sources.length === 0) {
+        setCustomTweets([]);
+        setCustomErrors({});
+        return;
+      }
+      setIsLoadingCustom(true);
+      try {
+        const result = await requestCustomFeedData(sources, forceRefresh);
+        if (result) {
+          setCustomTweets(result.tweets);
+          setCustomErrors(result.errors);
+        }
+      } finally {
+        setIsLoadingCustom(false);
+      }
+    },
+    [requestCustomFeedData]
+  );
 
   const fetchFeedData = useCallback(
     async (selectedTier: TierFilter, forceRefresh = false) => {
@@ -128,7 +215,11 @@ export function PersonalXFeedSection() {
     async (selectedTier: TierFilter, forceRefresh = false) => {
       setIsLoadingFeed(true);
       try {
-        const result = await fetchFeedData(selectedTier, forceRefresh);
+        const storedCustom = readCustomFeeds();
+        const [result] = await Promise.all([
+          fetchFeedData(selectedTier, forceRefresh),
+          fetchCustomFeedData(storedCustom, forceRefresh),
+        ]);
         if (!result) return;
         const { data, merged } = result;
         applyFeedResponse(data, merged);
@@ -144,11 +235,19 @@ export function PersonalXFeedSection() {
         setIsLoadingFeed(false);
       }
     },
-    [applyFeedResponse, fetchFeedData, showToast]
+    [applyFeedResponse, fetchCustomFeedData, fetchFeedData, showToast]
   );
 
   useEffect(() => {
     let cancelled = false;
+    const storedCustom = readCustomFeeds();
+    if (storedCustom.length > 0) {
+      requestCustomFeedData(storedCustom, false).then((res) => {
+        if (cancelled || !res) return;
+        setCustomTweets(res.tweets);
+        setCustomErrors(res.errors);
+      });
+    }
     fetchFeedData("all", false)
       .then((result) => {
         if (cancelled || !result) return;
@@ -162,7 +261,68 @@ export function PersonalXFeedSection() {
     return () => {
       cancelled = true;
     };
-  }, [applyFeedResponse, fetchFeedData]);
+  }, [applyFeedResponse, fetchFeedData, requestCustomFeedData]);
+
+  const handleAddCustomSource = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customValue.trim()) return;
+    triggerHaptic("selection");
+    const res = addCustomFeed({
+      kind: customKind,
+      value: customValue,
+      label: customLabel,
+      tier: "C",
+    });
+    if (!res.ok) {
+      showToast({
+        title: "피드 형식 확인 필요",
+        description: res.error ?? "올바른 핸들 또는 HTTPS RSS 주소를 입력해 주세요.",
+        variant: "warning",
+      });
+      return;
+    }
+    setCustomValue("");
+    setCustomLabel("");
+    setCustomFeeds(res.feeds);
+    showToast({
+      title: "커스텀 피드 추가됨",
+      description: "서버에서 최신 포스트를 수집·요약해 타임라인에 합칩니다.",
+      variant: "success",
+    });
+    await fetchCustomFeedData(res.feeds, true);
+  };
+
+  const handleRemoveCustomSource = async (id: string) => {
+    triggerHaptic("light");
+    const next = removeCustomFeed(id);
+    setCustomFeeds(next);
+    if (next.length === 0 && channelFilter === "custom") {
+      setChannelFilter("all");
+    }
+    await fetchCustomFeedData(next, false);
+  };
+
+  const handleToggleBookmarkPost = (item: XTimelineItem) => {
+    triggerHaptic("selection");
+    const savedNow = toggleSavedSocialPost({
+      id: item.id,
+      authorName: item.authorName,
+      handle: item.handle,
+      tier: item.tier,
+      sourceLabel: item.sourceLabel,
+      summaryKo: item.summaryKo,
+      url: item.url,
+      createdAtIso: item.createdAtIso,
+    });
+    setSavedSocialIds(readSavedSocialPosts().map((p) => p.id));
+    showToast({
+      title: savedNow ? "통합 저장함에 보관됨" : "저장함에서 제거됨",
+      description: savedNow
+        ? "전체보기 > 통합 저장함에서 언제든 다시 확인할 수 있습니다."
+        : "포스트 북마크를 해제했습니다.",
+      variant: "info",
+    });
+  };
 
   const handleSaveToken = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,7 +398,7 @@ export function PersonalXFeedSection() {
         true
       );
       if (result) {
-        setTweets((prev) =>
+        const updater = (prev: XTimelineItem[]) =>
           prev.map((tw) =>
             tw.id === item.id
               ? {
@@ -247,8 +407,9 @@ export function PersonalXFeedSection() {
                   summarizedBy: result.engine,
                 }
               : tw
-          )
-        );
+          );
+        setTweets(updater);
+        setCustomTweets(updater);
         showToast({
           title: "포스트 요약 갱신 완료",
           description: `${result.engine}로 한국어 요약을 정제했습니다.`,
@@ -279,23 +440,51 @@ export function PersonalXFeedSection() {
     }
   };
 
+  const allTimelineTweets = useMemo(() => {
+    const merged = [
+      ...tweets,
+      ...(tierFilter === "all" ? customTweets : customTweets.filter((c) => c.tier === tierFilter)),
+    ];
+    const seen = new Set<string>();
+    const deduped: XTimelineItem[] = [];
+    merged.sort(
+      (a, b) => Date.parse(b.createdAtIso) - Date.parse(a.createdAtIso)
+    );
+    for (const tw of merged) {
+      const key = tw.url.replace(/\/+$/, "").toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      deduped.push(tw);
+    }
+    return deduped;
+  }, [tweets, customTweets, tierFilter]);
+
   const channelSummaryCounts = useMemo(() => {
     let xCount = 0;
     let bskyCount = 0;
     let rssCount = 0;
-    for (const tw of tweets) {
+    let customCount = 0;
+    for (const tw of allTimelineTweets) {
       if (excludeHype && tw.isHypeWarning) continue;
+      if (tw.isCustom) customCount += 1;
       if (isXChannel(tw.sourceChannel)) xCount += 1;
       else if (tw.sourceChannel === "bluesky") bskyCount += 1;
       else if (tw.sourceChannel === "rss") rssCount += 1;
     }
-    return { total: xCount + bskyCount + rssCount, xCount, bskyCount, rssCount };
-  }, [tweets, excludeHype]);
+    return {
+      total: xCount + bskyCount + rssCount,
+      xCount,
+      bskyCount,
+      rssCount,
+      customCount,
+    };
+  }, [allTimelineTweets, excludeHype]);
 
   const filteredTweets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return tweets.filter((tw) => {
+    return allTimelineTweets.filter((tw) => {
       if (excludeHype && tw.isHypeWarning) return false;
+      if (channelFilter === "custom" && !tw.isCustom) return false;
       if (channelFilter === "x" && !isXChannel(tw.sourceChannel)) return false;
       if (channelFilter === "bluesky" && tw.sourceChannel !== "bluesky")
         return false;
@@ -308,7 +497,7 @@ export function PersonalXFeedSection() {
         tw.textOriginal.toLowerCase().includes(q)
       );
     });
-  }, [tweets, excludeHype, channelFilter, searchQuery]);
+  }, [allTimelineTweets, excludeHype, channelFilter, searchQuery]);
 
   const filteredDirectoryAccounts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -427,33 +616,198 @@ export function PersonalXFeedSection() {
           )}
         </div>
 
-        <button
-          type="button"
-          aria-expanded={showKeyPanel}
-          onClick={() => {
-            triggerHaptic("light");
-            setShowKeyPanel((prev) => !prev);
-          }}
-          className="min-h-11 px-1 inline-flex items-center gap-1.5 font-semibold text-base-content/75 hover:text-base-content transition-colors pst-press"
-        >
-          {configured ? (
-            <>
-              <IconCheckCircle className="w-3.5 h-3.5 text-success" />
-              <span>개인 X API 키 활성 ({maskedToken ?? "설정됨"})</span>
-            </>
-          ) : (
-            <>
-              <IconLock className="w-3.5 h-3.5 opacity-70" />
-              <span>개인 X API 키 연결 (선택)</span>
-            </>
-          )}
-          <IconChevronDown
-            className={`w-3.5 h-3.5 transition-transform duration-200 ${
-              showKeyPanel ? "rotate-180" : ""
-            }`}
-          />
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            aria-expanded={showCustomPanel}
+            onClick={() => {
+              triggerHaptic("light");
+              setShowCustomPanel((prev) => !prev);
+              if (showKeyPanel) setShowKeyPanel(false);
+            }}
+            className="min-h-11 px-1 inline-flex items-center gap-1.5 font-semibold text-base-content/75 hover:text-base-content transition-colors pst-press"
+          >
+            <IconPlus className="w-3.5 h-3.5 text-primary" />
+            <span>
+              내 커스텀 피드 ({customFeeds.length}/{MAX_CUSTOM_FEEDS})
+            </span>
+            <IconChevronDown
+              className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                showCustomPanel ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          <button
+            type="button"
+            aria-expanded={showKeyPanel}
+            onClick={() => {
+              triggerHaptic("light");
+              setShowKeyPanel((prev) => !prev);
+              if (showCustomPanel) setShowCustomPanel(false);
+            }}
+            className="min-h-11 px-1 inline-flex items-center gap-1.5 font-semibold text-base-content/75 hover:text-base-content transition-colors pst-press"
+          >
+            {configured ? (
+              <>
+                <IconCheckCircle className="w-3.5 h-3.5 text-success" />
+                <span>개인 X API 키 활성 ({maskedToken ?? "설정됨"})</span>
+              </>
+            ) : (
+              <>
+                <IconLock className="w-3.5 h-3.5 opacity-70" />
+                <span>개인 X API 키 연결 (선택)</span>
+              </>
+            )}
+            <IconChevronDown
+              className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                showKeyPanel ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+        </div>
       </div>
+
+      {/* Collapsible User Custom Feeds Manager (SSRF-Safe Server Ingestion) */}
+      {showCustomPanel && (
+        <div className="p-5 sm:p-6 rounded-3xl material-regular space-y-5">
+          <div className="space-y-1">
+            <p className="text-xs font-bold text-base-content">
+              내 커스텀 피드 직접 추가 (최대 {MAX_CUSTOM_FEEDS}개 · 브라우저 저장)
+            </p>
+            <p
+              className="text-xs leading-relaxed"
+              style={{ color: "var(--label-secondary)" }}
+            >
+              원하는 Bluesky 핸들, HTTPS RSS/Atom 블로그, 또는 X 핸들을 추가하면 서버가 안전하게 수집·한국어 요약해 위 타임라인에 합칩니다.
+            </p>
+          </div>
+
+          <form onSubmit={(e) => void handleAddCustomSource(e)} className="space-y-4">
+            <div
+              role="group"
+              aria-label="커스텀 피드 소스 유형"
+              className="flex flex-wrap items-center gap-4 border-b border-base-content/10 text-xs"
+            >
+              {(
+                [
+                  { id: "bluesky" as const, label: "Bluesky 핸들" },
+                  { id: "rss" as const, label: "RSS · Atom URL" },
+                  { id: "x" as const, label: "X 핸들" },
+                ]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={customKind === opt.id}
+                  onClick={() => {
+                    triggerHaptic("selection");
+                    setCustomKind(opt.id);
+                  }}
+                  className={`min-h-11 -mb-px pb-1 border-b-2 font-semibold transition-colors pst-press ${
+                    customKind === opt.id
+                      ? "border-primary text-base-content"
+                      : "border-transparent text-base-content/60 hover:text-base-content"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <div className="sm:col-span-6">
+                <TextField
+                  id="custom-feed-value-input"
+                  label={
+                    customKind === "bluesky"
+                      ? "Bluesky 핸들"
+                      : customKind === "rss"
+                        ? "HTTPS RSS / Atom 주소"
+                        : "X 핸들"
+                  }
+                  value={customValue}
+                  onChange={setCustomValue}
+                  placeholder={
+                    customKind === "bluesky"
+                      ? "예: paul.irish 또는 user.bsky.social"
+                      : customKind === "rss"
+                        ? "예: https://lilianweng.github.io/index.xml"
+                        : "예: @OpenAI 또는 OpenAI"
+                  }
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <TextField
+                  id="custom-feed-label-input"
+                  label="표시 이름 (선택)"
+                  value={customLabel}
+                  onChange={setCustomLabel}
+                  placeholder="예: Lilian Weng"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  isLoading={isLoadingCustom}
+                  loadingLabel="수집 중…"
+                  disabled={
+                    !customValue.trim() ||
+                    customFeeds.length >= MAX_CUSTOM_FEEDS
+                  }
+                  className="w-full"
+                >
+                  추가
+                </Button>
+              </div>
+            </div>
+          </form>
+
+          {customFeeds.length > 0 && (
+            <div className="divide-y divide-base-content/10 border-t border-base-content/10">
+              {customFeeds.map((cf) => (
+                <div
+                  key={cf.id}
+                  className="py-3 flex items-center justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-bold text-primary uppercase">
+                        {cf.kind}
+                      </span>
+                      <span className="font-bold text-base-content">
+                        {cf.label}
+                      </span>
+                      <span
+                        className="font-mono truncate"
+                        style={{ color: "var(--label-secondary)" }}
+                      >
+                        {cf.value}
+                      </span>
+                    </div>
+                    {customErrors[cf.id] && (
+                      <p className="text-[11px] text-warning">
+                        수집 참고: {customErrors[cf.id]}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`${cf.label} 커스텀 피드 삭제`}
+                    title="피드 삭제"
+                    onClick={() => void handleRemoveCustomSource(cf.id)}
+                    className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/60 hover:text-error hover:bg-error/10 shrink-0 pst-press"
+                  >
+                    <IconTrash className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Collapsible Optional Personal X API Key Sheet */}
       {showKeyPanel && (
@@ -630,6 +984,15 @@ export function PersonalXFeedSection() {
                 label: "1차 블로그",
                 count: channelSummaryCounts.rssCount,
               },
+              ...(customFeeds.length > 0
+                ? [
+                    {
+                      id: "custom" as const,
+                      label: "내 커스텀",
+                      count: channelSummaryCounts.customCount,
+                    },
+                  ]
+                : []),
             ]
           ).map((ch) => {
             const active = channelFilter === ch.id;
@@ -792,6 +1155,28 @@ export function PersonalXFeedSection() {
                         </span>
 
                         <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-pressed={savedSocialIds.includes(tw.id)}
+                            aria-label={
+                              savedSocialIds.includes(tw.id) ? "저장 해제" : "저장"
+                            }
+                            title={
+                              savedSocialIds.includes(tw.id) ? "저장됨" : "저장"
+                            }
+                            onClick={() => handleToggleBookmarkPost(tw)}
+                            className={`min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl border transition-colors pst-press ${
+                              savedSocialIds.includes(tw.id)
+                                ? "border-primary/40 text-primary bg-primary/10"
+                                : "border-base-content/15 text-base-content/80 hover:text-base-content hover:bg-base-content/5"
+                            }`}
+                          >
+                            <IconBookmark
+                              className="w-4 h-4"
+                              filled={savedSocialIds.includes(tw.id)}
+                            />
+                          </button>
+
                           <button
                             type="button"
                             aria-label="요약 복사"

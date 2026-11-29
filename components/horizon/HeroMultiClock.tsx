@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/icons";
 import { useToast } from "@/context/OverlayContext";
 import { triggerHaptic } from "@/lib/haptics";
+import { MyForecastPanel } from "./MyForecastPanel";
 
 interface CountdownParts {
   days: number;
@@ -85,6 +86,7 @@ export function HeroMultiClock({
   const [scenario, setScenario] = useState<ScenarioMode>("baseline");
   const [showMethodology, setShowMethodology] = useState<boolean>(false);
   const [showSimulator, setShowSimulator] = useState<boolean>(false);
+  const [showMyForecast, setShowMyForecast] = useState<boolean>(false);
   const [showAllMarkets, setShowAllMarkets] = useState<boolean>(false);
   const [rdSpeedupFactor, setRdSpeedupFactor] = useState<number>(1.0);
   const [infraOffsetMonths, setInfraOffsetMonths] = useState<number>(0);
@@ -92,7 +94,18 @@ export function HeroMultiClock({
 
   useEffect(() => {
     const updateClock = () => setNowMs(Date.now());
-    const initialTimer = window.setTimeout(updateClock, 0);
+    const initialTimer = window.setTimeout(() => {
+      updateClock();
+      const params = new URLSearchParams(window.location.search);
+      if (
+        params.has("mySeed") ||
+        params.has("myAgi") ||
+        params.has("myRsi") ||
+        params.has("myAsi")
+      ) {
+        setShowMyForecast(true);
+      }
+    }, 0);
     const interval = window.setInterval(updateClock, 1000);
     return () => {
       window.clearTimeout(initialTimer);
@@ -419,6 +432,7 @@ export function HeroMultiClock({
                 triggerHaptic("light");
                 setShowSimulator((prev) => !prev);
                 if (showMethodology) setShowMethodology(false);
+                if (showMyForecast) setShowMyForecast(false);
               }}
               aria-expanded={showSimulator}
               className={`min-h-11 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 pst-press cursor-pointer transition-colors ${
@@ -437,8 +451,27 @@ export function HeroMultiClock({
               type="button"
               onClick={() => {
                 triggerHaptic("light");
+                setShowMyForecast((prev) => !prev);
+                if (showSimulator) setShowSimulator(false);
+                if (showMethodology) setShowMethodology(false);
+              }}
+              aria-expanded={showMyForecast}
+              className={`min-h-11 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors pst-press cursor-pointer ${
+                showMyForecast
+                  ? "text-primary bg-primary/10"
+                  : "text-base-content/70 hover:text-base-content"
+              }`}
+            >
+              <span>내 예측 비교</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic("light");
                 setShowMethodology((prev) => !prev);
                 if (showSimulator) setShowSimulator(false);
+                if (showMyForecast) setShowMyForecast(false);
               }}
               aria-expanded={showMethodology}
               className="min-h-11 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 text-base-content/70 hover:text-base-content pst-press cursor-pointer"
@@ -474,6 +507,11 @@ export function HeroMultiClock({
             </button>
           </div>
         </div>
+
+        {/* Personal Arrival Forecast Comparison Panel */}
+        {showMyForecast && (
+          <MyForecastPanel predictionMarkets={predictionMarkets} />
+        )}
 
         {/* Interactive What-If Sensitivity Simulator */}
         {showSimulator && (

@@ -18,6 +18,7 @@ import {
   IconChevronLeft,
   IconCompass,
   IconGrid,
+  IconHome,
   IconInfoCircle,
   IconLayers,
   IconLogoATRC,
@@ -96,6 +97,8 @@ export interface AppShellProps {
   minimalHeader?: boolean;
   canGoBack?: boolean;
   onGoBack?: () => void;
+  onGoHome?: () => void;
+  isHomeActive?: boolean;
   onOpenInfoModal?: () => void;
   infoIndicatorActive?: boolean;
   splitViewItems?: SplitViewItem[];
@@ -183,6 +186,8 @@ export function AppShell({
   minimalHeader = false,
   canGoBack = false,
   onGoBack,
+  onGoHome,
+  isHomeActive = false,
   onOpenInfoModal,
   infoIndicatorActive = false,
   splitViewItems,
@@ -321,25 +326,48 @@ export function AppShell({
               {currentSection.title} — {title}
             </h1>
 
-            <button
-              type="button"
-              disabled={!canGoBack}
-              aria-disabled={!canGoBack}
-              onClick={() => {
-                if (!canGoBack) return;
-                triggerHaptic("light");
-                onGoBack?.();
-              }}
-              aria-label="이전 페이지로 돌아가기"
-              title={canGoBack ? "이전 페이지로 돌아가기" : "이전 페이지 없음"}
-              className={`min-w-11 min-h-11 rounded-2xl inline-flex items-center justify-center transition-colors ${
-                canGoBack
-                  ? "border border-base-content/12 bg-base-100/70 hover:bg-base-100 text-base-content pst-press cursor-pointer"
-                  : "border border-base-content/8 bg-base-100/30 text-base-content/30 cursor-not-allowed"
-              }`}
-            >
-              <IconChevronLeft className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!canGoBack}
+                aria-disabled={!canGoBack}
+                onClick={() => {
+                  if (!canGoBack) return;
+                  triggerHaptic("light");
+                  onGoBack?.();
+                }}
+                aria-label="이전 페이지로 돌아가기"
+                title={canGoBack ? "이전 페이지로 돌아가기" : "이전 페이지 없음"}
+                className={`min-w-11 min-h-11 rounded-2xl inline-flex items-center justify-center transition-colors ${
+                  canGoBack
+                    ? "border border-base-content/12 bg-base-100/70 hover:bg-base-100 text-base-content pst-press cursor-pointer"
+                    : "border border-base-content/8 bg-base-100/30 text-base-content/30 cursor-not-allowed"
+                }`}
+              >
+                <IconChevronLeft className="w-5 h-5" />
+              </button>
+
+              {onGoHome && (
+                <button
+                  type="button"
+                  aria-current={isHomeActive ? "page" : undefined}
+                  onClick={() => {
+                    triggerHaptic("selection");
+                    onGoHome();
+                  }}
+                  aria-label="요약보기 홈으로 이동"
+                  title="요약보기 (홈)"
+                  className={`min-w-11 min-h-11 px-3 rounded-2xl inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors pst-press cursor-pointer ${
+                    isHomeActive
+                      ? "border border-primary/40 bg-primary/10 text-primary"
+                      : "border border-base-content/12 bg-base-100/70 hover:bg-base-100 text-base-content"
+                  }`}
+                >
+                  <IconHome className="w-4 h-4 shrink-0" filled={isHomeActive} />
+                  <span>요약</span>
+                </button>
+              )}
+            </div>
 
             <div className="flex items-center gap-1.5">
               <button
