@@ -375,7 +375,7 @@ export function IntelligenceVelocityChart({
                     triggerHaptic("light");
                     setSeriesId(s.id);
                   }}
-                  className={`min-h-9 px-3 rounded-xl text-xs font-semibold transition-colors pst-press cursor-pointer border ${
+                  className={`min-h-11 px-3 rounded-xl text-xs font-semibold transition-colors pst-press cursor-pointer border ${
                     active
                       ? "bg-base-100 border-primary/45 text-base-content shadow-xs"
                       : "bg-transparent border-base-content/10 text-base-content/65 hover:text-base-content"

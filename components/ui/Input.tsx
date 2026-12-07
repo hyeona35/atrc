@@ -88,7 +88,7 @@ export function TextField({
         {label}
       </label>
       <div
-        className={`input input-bordered w-full rounded-2xl flex items-center gap-2 bg-base-100 border-base-content/25 focus-within:border-primary ${
+        className={`input input-bordered w-full min-h-11 rounded-2xl flex items-center gap-2 bg-base-100 border-base-content/25 focus-within:border-primary ${
           errorMessage ? "input-error border-error" : ""
         }`}
       >
@@ -101,7 +101,7 @@ export function TextField({
           onChange={(e) => handleChange(e.target.value)}
           onBlur={handleBlur}
           placeholder={placeholder}
-          className="grow text-sm font-medium text-base-content"
+          className="grow min-h-11 text-sm font-medium text-base-content"
         />
         {value.length > 0 && (
           <button
@@ -112,7 +112,7 @@ export function TextField({
             }}
             aria-label={`${label} 입력 내용 지우기`}
             style={{ color: "var(--label-secondary)" }}
-            className="btn btn-ghost btn-circle btn-xs pst-press hover:text-base-content"
+            className="min-w-11 min-h-11 -me-2 inline-flex items-center justify-center rounded-full pst-press hover:text-base-content cursor-pointer"
           >
             <IconXMarkCircle className="w-4 h-4" />
           </button>

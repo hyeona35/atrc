@@ -89,7 +89,7 @@ export function BenchmarkObservatoryChart() {
                 triggerHaptic("selection");
                 setChartType(opt.id);
               }}
-              className={`min-h-9 px-3 rounded-xl text-xs font-semibold transition-colors pst-press cursor-pointer ${
+              className={`min-h-11 px-3 rounded-xl text-xs font-semibold transition-colors pst-press cursor-pointer ${
                 chartType === opt.id
                   ? "bg-base-100 text-base-content shadow-xs"
                   : "text-base-content/65 hover:text-base-content"
@@ -410,7 +410,7 @@ export function MacroIndicatorsChart({
                 triggerHaptic("selection");
                 setViewMode(opt.id);
               }}
-              className={`min-h-9 px-3 rounded-xl text-xs font-semibold transition-colors pst-press cursor-pointer ${
+              className={`min-h-11 px-3 rounded-xl text-xs font-semibold transition-colors pst-press cursor-pointer ${
                 viewMode === opt.id
                   ? "bg-base-100 text-base-content shadow-xs"
                   : "text-base-content/65 hover:text-base-content"

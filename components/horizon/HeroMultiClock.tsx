@@ -74,11 +74,13 @@ export interface HeroMultiClockProps {
     reasoningAndAgentPaperRatioPercent: number;
   };
   predictionMarkets?: PredictionMarketItem[];
+  onNavigateSection?: (section: "models" | "macro") => void;
 }
 
 export function HeroMultiClock({
   liveStats,
   predictionMarkets = [],
+  onNavigateSection,
 }: HeroMultiClockProps) {
   const [nowMs, setNowMs] = useState<number>(BASELINE_ANCHOR_MS);
   const [selectedClockId, setSelectedClockId] =
@@ -685,15 +687,23 @@ export function HeroMultiClock({
         )}
       </div>
 
-      {/* Three Inline Telemetry Figures with Mini Visual Progress Gauges */}
+      {/* Three Inline Telemetry Figures with Mini Visual Progress Gauges (Interactive Deep-Links) */}
       <div className="pt-5 border-t border-base-content/10 grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-8">
-        <div className="space-y-2">
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic("light");
+            onNavigateSection?.("models");
+          }}
+          className="text-start space-y-2 rounded-2xl p-2 -m-2 hover:bg-base-content/[0.03] transition-colors cursor-pointer group focus-visible:outline-2 focus-visible:outline-primary"
+        >
           <div className="space-y-1">
             <p
-              className="text-xs font-medium"
+              className="text-xs font-medium flex items-center justify-between gap-2"
               style={{ color: "var(--label-secondary)" }}
             >
-              자율 과업 지속 지평 (METR TH2)
+              <span>자율 과업 지속 지평 (METR TH2)</span>
+              <span className="opacity-0 group-hover:opacity-75 transition-opacity text-[11px]" aria-hidden="true">→</span>
             </p>
             <p className="text-2xl font-extrabold tracking-tight font-mono tabular-nums text-base-content">
               27.0시간{" "}
@@ -708,15 +718,23 @@ export function HeroMultiClock({
           <p className="text-xs" style={{ color: "var(--label-secondary)" }}>
             약 3.6개월 주기로 2배 확장 중
           </p>
-        </div>
+        </button>
 
-        <div className="space-y-2 sm:border-s sm:border-base-content/10 sm:ps-8">
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic("light");
+            onNavigateSection?.("models");
+          }}
+          className="text-start space-y-2 rounded-2xl p-2 -m-2 sm:border-s sm:border-base-content/10 sm:ps-8 sm:rounded-s-none hover:bg-base-content/[0.03] transition-colors cursor-pointer group focus-visible:outline-2 focus-visible:outline-primary"
+        >
           <div className="space-y-1">
             <p
-              className="text-xs font-medium"
+              className="text-xs font-medium flex items-center justify-between gap-2"
               style={{ color: "var(--label-secondary)" }}
             >
-              ARC-AGI-3 추상 추론
+              <span>ARC-AGI-3 추상 추론</span>
+              <span className="opacity-0 group-hover:opacity-75 transition-opacity text-[11px]" aria-hidden="true">→</span>
             </p>
             <p className="text-2xl font-extrabold tracking-tight font-mono tabular-nums text-base-content">
               81.2%{" "}
@@ -733,15 +751,23 @@ export function HeroMultiClock({
               ? `최신 arXiv 에이전트·추론 비중 ${liveStats.reasoningAndAgentPaperRatioPercent}%`
               : "표준 하네스 기준 8개월 만에 <1%→81.2%"}
           </p>
-        </div>
+        </button>
 
-        <div className="space-y-2 sm:border-s sm:border-base-content/10 sm:ps-8">
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic("light");
+            onNavigateSection?.("macro");
+          }}
+          className="text-start space-y-2 rounded-2xl p-2 -m-2 sm:border-s sm:border-base-content/10 sm:ps-8 sm:rounded-s-none hover:bg-base-content/[0.03] transition-colors cursor-pointer group focus-visible:outline-2 focus-visible:outline-primary"
+        >
           <div className="space-y-1">
             <p
-              className="text-xs font-medium"
+              className="text-xs font-medium flex items-center justify-between gap-2"
               style={{ color: "var(--label-secondary)" }}
             >
-              거시 고용 전환 조기경보
+              <span>거시 고용 전환 조기경보</span>
+              <span className="opacity-0 group-hover:opacity-75 transition-opacity text-[11px]" aria-hidden="true">→</span>
             </p>
             <p className="text-2xl font-extrabold tracking-tight font-mono tabular-nums text-base-content">
               8{" "}
@@ -756,7 +782,7 @@ export function HeroMultiClock({
           <p className="text-xs" style={{ color: "var(--label-secondary)" }}>
             선행 8개 조기경보 도달 · 후행 4개 완충
           </p>
-        </div>
+        </button>
       </div>
 
       {/* Live Polymarket Capital-Weighted Prediction Odds */}

@@ -5,10 +5,11 @@ import {
   AppShell,
   type SectionMeta,
 } from "@/components/layout/AppShell";
-import type {
-  BottomBarItem,
-  CommandMenuItem,
-  SidebarNavItem,
+import {
+  ErrorBoundary,
+  type BottomBarItem,
+  type CommandMenuItem,
+  type SidebarNavItem,
 } from "@/components/ui";
 import {
   IconArrowPath,
@@ -17,6 +18,7 @@ import {
   IconCompass,
   IconDocument,
   IconDownload,
+  IconExternalLink,
   IconGrid,
   IconLayers,
   IconMenu,
@@ -24,6 +26,10 @@ import {
   IconUser,
 } from "@/components/ui/icons";
 import { useModal, useToast } from "@/context/OverlayContext";
+import {
+  CORE_BENCHMARKS,
+  INFLUENCER_ACCOUNTS,
+} from "@/lib/data/eventHorizonData";
 import type {
   LiveFrontierModel,
   LiveIntelPayload,
@@ -56,6 +62,50 @@ import { FrontierModelsSection, MacroFutureSection } from "./CoreMetricsColumn";
 import { PersonalXFeedSection } from "./PersonalXFeedSection";
 import { OnDeviceAiModalBody } from "./OnDeviceAiPanel";
 import { AllMenuSection, type AllMenuTab } from "./AllMenuSection";
+
+function SectionBoundary({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <ErrorBoundary
+      fallback={({ error, reset }) => (
+        <section
+          role="alert"
+          aria-live="assertive"
+          className="py-6 border-y border-error/25 space-y-3"
+        >
+          <div className="space-y-1">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-error">
+              섹션 렌더링 격리 · {title}
+            </p>
+            <p className="text-sm font-semibold text-base-content">
+              이 영역을 표시하는 중 일시적인 오류가 발생했습니다.
+            </p>
+            <p
+              className="text-xs leading-relaxed break-keep"
+              style={{ color: "var(--label-secondary)" }}
+            >
+              {error.message || "다른 관측 섹션은 정상적으로 이용할 수 있습니다."}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={reset}
+            className="min-h-11 px-4 rounded-2xl border border-base-content/15 text-xs font-semibold text-base-content hover:border-primary/40 transition-colors pst-press"
+          >
+            다시 시도
+          </button>
+        </section>
+      )}
+    >
+      {children}
+    </ErrorBoundary>
+  );
+}
 
 export type HorizonSectionId =
   | "overview"
@@ -630,8 +680,8 @@ export function EventHorizonWorkspace({
     }
   }, [sectionHistory, hasBrowserBack]);
 
-  const commandItems: CommandMenuItem[] = useMemo(
-    () => [
+  const commandItems: CommandMenuItem[] = useMemo(() => {
+    const baseCommands: CommandMenuItem[] = [
       {
         id: "nav-overview",
         title: "관측 요약(홈)으로 이동",
@@ -666,10 +716,10 @@ export function EventHorizonWorkspace({
       },
       {
         id: "nav-macro",
-        title: "거시경제 · 미래 마일스톤 열기",
+        title: "거시경제 · 미래 마일스톤 · 학습 컴퓨트 계산기 열기",
         category: "화면 이동",
         icon: <IconChart className="w-4 h-4" />,
-        keywords: ["macro", "ubi", "employment", "거시", "고용"],
+        keywords: ["macro", "ubi", "employment", "compute", "energy", "flops", "거시", "고용", "전력", "계산기"],
         onSelect: () => handleSelectSection("macro"),
       },
       {
@@ -724,15 +774,93 @@ export function EventHorizonWorkspace({
         keywords: ["llm", "webgpu", "ollama", "온디바이스", "요약"],
         onSelect: () => handleOpenAiModal(),
       },
-    ],
-    [
-      handleSelectSection,
-      openMoreTab,
-      fetchLiveIntel,
-      handleQuickInstallPwa,
-      handleOpenAiModal,
-    ]
-  );
+    ];
+
+    const signalSearchItems: CommandMenuItem[] = signals
+      .slice(0, 30)
+      .map((item) => ({
+        id: `search-signal-${item.id}`,
+        title: item.titleKo || item.titleOriginal,
+        subtitle: `${item.sourceName} · ${item.signalGrade} · 원문 열기`,
+        category: "실시간 시그널",
+        icon: <IconExternalLink className="w-4 h-4" />,
+        keywords: [
+          item.sourceName,
+          item.signalGrade,
+          item.titleOriginal,
+          item.summaryKo.slice(0, 80),
+        ],
+        searchOnly: true,
+        onSelect: () => {
+          if (typeof window !== "undefined" && item.url.startsWith("http")) {
+            window.open(item.url, "_blank", "noopener,noreferrer");
+          } else {
+            handleSelectSection("signals");
+          }
+        },
+      }));
+
+    const modelSearchItems: CommandMenuItem[] = liveModels
+      .slice(0, 30)
+      .map((m) => ({
+        id: `search-model-${m.id}`,
+        title: m.name,
+        subtitle: `${m.provider} · 컨텍스트 ${Math.round(m.contextLength / 1000)}K · ${m.promptPricePerMillion}`,
+        category: "프론티어 모델",
+        icon: <IconLayers className="w-4 h-4" />,
+        keywords: [m.provider, m.modality, m.id, m.isOpenWeight ? "open-weight" : "proprietary"],
+        searchOnly: true,
+        onSelect: () => handleSelectSection("models"),
+      }));
+
+    const influencerSearchItems: CommandMenuItem[] = INFLUENCER_ACCOUNTS.map(
+      (acc) => ({
+        id: `search-influencer-${acc.id}`,
+        title: `${acc.displayName} (${acc.handle})`,
+        subtitle: `${acc.tier}등급 · ${acc.affiliation}`,
+        category: "인물 X 피드 (30인)",
+        icon: <IconUser className="w-4 h-4" />,
+        keywords: [
+          acc.displayName,
+          acc.handle,
+          acc.affiliation,
+          acc.signalTypes,
+          `${acc.tier}등급`,
+        ],
+        searchOnly: true,
+        onSelect: () => handleSelectSection("x-feed"),
+      })
+    );
+
+    const benchmarkSearchItems: CommandMenuItem[] = CORE_BENCHMARKS.map(
+      (b) => ({
+        id: `search-bench-${b.id}`,
+        title: `${b.name} — ${b.scorePercent.toFixed(1)}%`,
+        subtitle: `${b.domain} · ${b.note}`,
+        category: "핵심 벤치마크",
+        icon: <IconChart className="w-4 h-4" />,
+        keywords: [b.name, b.domain, b.note],
+        searchOnly: true,
+        onSelect: () => handleSelectSection("models"),
+      })
+    );
+
+    return [
+      ...baseCommands,
+      ...signalSearchItems,
+      ...modelSearchItems,
+      ...influencerSearchItems,
+      ...benchmarkSearchItems,
+    ];
+  }, [
+    handleSelectSection,
+    openMoreTab,
+    fetchLiveIntel,
+    handleQuickInstallPwa,
+    handleOpenAiModal,
+    signals,
+    liveModels,
+  ]);
 
   return (
     <AppShell
@@ -759,10 +887,13 @@ export function EventHorizonWorkspace({
       <div className="max-w-4xl mx-auto py-2 sm:py-5 space-y-14 sm:space-y-20">
         {activeSection === "overview" && (
           <>
-            <HeroMultiClock
-              liveStats={liveStats}
-              predictionMarkets={predictionMarkets}
-            />
+            <SectionBoundary title="도달 예측 시계">
+              <HeroMultiClock
+                liveStats={liveStats}
+                predictionMarkets={predictionMarkets}
+                onNavigateSection={(sec) => handleSelectSection(sec)}
+              />
+            </SectionBoundary>
 
             {newSignalIds.size > 0 && (
               <div className="py-3.5 border-y border-base-content/12 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
@@ -808,11 +939,47 @@ export function EventHorizonWorkspace({
               </div>
             )}
 
-            <IntelligenceVelocityChart
-              compact
-              onExploreModels={() => handleSelectSection("models")}
-            />
+            <SectionBoundary title="AI 지능 발전 속도 그래프">
+              <IntelligenceVelocityChart
+                compact
+                onExploreModels={() => handleSelectSection("models")}
+              />
+            </SectionBoundary>
 
+            <SectionBoundary title="실시간 검증 시그널 요약">
+              <SignalRadarColumn
+                signals={signals}
+                activeSources={activeSources}
+                isLoading={isLoadingIntel}
+                updatedAtIso={updatedAtIso}
+                dailyDigestKo={dailyDigestKo}
+                isGeneratingDigest={isGeneratingDigest}
+                onGenerateDigest={handleGenerateDailyDigest}
+                onRefreshLive={() => fetchLiveIntel(true, false)}
+                onResummarizeItem={handleResummarizeItem}
+                resummarizingId={resummarizingId}
+                compactPreview
+                onViewAllSignals={() => handleSelectSection("signals")}
+                newSignalIds={newSignalIds}
+                onMarkAllSeen={handleMarkAllSignalsSeen}
+              />
+            </SectionBoundary>
+
+            <SectionBoundary title="프론티어 지능 요약">
+              <FrontierModelsSection
+                liveModels={liveModels}
+                isLoading={isLoadingIntel}
+                compactPreview
+                onViewAllModels={() => handleSelectSection("models")}
+              />
+            </SectionBoundary>
+
+            {streamingSlot}
+          </>
+        )}
+
+        {activeSection === "signals" && (
+          <SectionBoundary title="실시간 시그널">
             <SignalRadarColumn
               signals={signals}
               activeSources={activeSources}
@@ -824,67 +991,50 @@ export function EventHorizonWorkspace({
               onRefreshLive={() => fetchLiveIntel(true, false)}
               onResummarizeItem={handleResummarizeItem}
               resummarizingId={resummarizingId}
-              compactPreview
-              onViewAllSignals={() => handleSelectSection("signals")}
               newSignalIds={newSignalIds}
               onMarkAllSeen={handleMarkAllSignalsSeen}
             />
+          </SectionBoundary>
+        )}
 
+        {activeSection === "x-feed" && (
+          <SectionBoundary title="인물 X 피드">
+            <PersonalXFeedSection />
+          </SectionBoundary>
+        )}
+
+        {activeSection === "models" && (
+          <SectionBoundary title="프론티어 지능">
             <FrontierModelsSection
               liveModels={liveModels}
               isLoading={isLoadingIntel}
-              compactPreview
-              onViewAllModels={() => handleSelectSection("models")}
             />
-
-            {streamingSlot}
-          </>
+          </SectionBoundary>
         )}
 
-        {activeSection === "signals" && (
-          <SignalRadarColumn
-            signals={signals}
-            activeSources={activeSources}
-            isLoading={isLoadingIntel}
-            updatedAtIso={updatedAtIso}
-            dailyDigestKo={dailyDigestKo}
-            isGeneratingDigest={isGeneratingDigest}
-            onGenerateDigest={handleGenerateDailyDigest}
-            onRefreshLive={() => fetchLiveIntel(true, false)}
-            onResummarizeItem={handleResummarizeItem}
-            resummarizingId={resummarizingId}
-            newSignalIds={newSignalIds}
-            onMarkAllSeen={handleMarkAllSignalsSeen}
-          />
+        {activeSection === "macro" && (
+          <SectionBoundary title="거시 · 미래">
+            <MacroFutureSection />
+          </SectionBoundary>
         )}
-
-        {activeSection === "x-feed" && <PersonalXFeedSection />}
-
-        {activeSection === "models" && (
-          <FrontierModelsSection
-            liveModels={liveModels}
-            isLoading={isLoadingIntel}
-          />
-        )}
-
-        {activeSection === "macro" && <MacroFutureSection />}
 
         {activeSection === "more" && (
-          <AllMenuSection
-            activeTab={allMenuTab}
-            onTabChange={setAllMenuTab}
-            signals={signals}
-            predictionMarkets={predictionMarkets}
-            dailyDigestKo={dailyDigestKo}
-            newSignalIds={newSignalIds}
-            isLoadingIntel={isLoadingIntel}
-            isStandalonePwa={pwaState.isStandalone}
-            onGoHome={() => handleSelectSection("overview")}
-            onNavigateSection={(sec) => handleSelectSection(sec)}
-            onOpenAiModal={handleOpenAiModal}
-            onInstallPwa={() => void handleQuickInstallPwa()}
-            onForceRefresh={() => void fetchLiveIntel(true, false)}
-          />
+          <SectionBoundary title="전체보기 · 보관함">
+            <AllMenuSection
+              activeTab={allMenuTab}
+              onTabChange={setAllMenuTab}
+              signals={signals}
+              predictionMarkets={predictionMarkets}
+              dailyDigestKo={dailyDigestKo}
+              newSignalIds={newSignalIds}
+              isLoadingIntel={isLoadingIntel}
+              isStandalonePwa={pwaState.isStandalone}
+              onNavigateSection={(sec) => handleSelectSection(sec)}
+              onOpenAiModal={handleOpenAiModal}
+              onInstallPwa={() => void handleQuickInstallPwa()}
+              onForceRefresh={() => void fetchLiveIntel(true, false)}
+            />
+          </SectionBoundary>
         )}
       </div>
     </AppShell>

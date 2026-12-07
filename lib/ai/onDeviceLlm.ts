@@ -175,17 +175,15 @@ export async function probeInitialOnDeviceStatus(): Promise<OnDeviceAiStatus> {
   }
 
   let ollamaModelName: string | null = null;
+  let optedInOllama = false;
   try {
-    const res = await fetch("http://localhost:11434/api/tags", {
-      signal: AbortSignal.timeout(1000),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { models?: Array<{ name?: string }> };
-      const first = data.models?.[0]?.name;
-      if (first) ollamaModelName = first;
-    }
+    optedInOllama = window.localStorage.getItem("atrc_ollama_optin_v1") === "1";
   } catch {
-    ollamaModelName = null;
+    optedInOllama = false;
+  }
+
+  if (optedInOllama) {
+    ollamaModelName = await probeLocalOllama(false);
   }
 
   updateStatus({
@@ -195,6 +193,38 @@ export async function probeInitialOnDeviceStatus(): Promise<OnDeviceAiStatus> {
   });
 
   return statusState;
+}
+
+export async function probeLocalOllama(persistOptIn = true): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  let detected: string | null = null;
+  try {
+    const res = await fetch("http://localhost:11434/api/tags", {
+      signal: AbortSignal.timeout(1200),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { models?: Array<{ name?: string }> };
+      const first = data.models?.[0]?.name;
+      if (first) detected = first;
+    }
+  } catch {
+    detected = null;
+  }
+
+  if (persistOptIn) {
+    try {
+      if (detected) {
+        window.localStorage.setItem("atrc_ollama_optin_v1", "1");
+      } else {
+        window.localStorage.removeItem("atrc_ollama_optin_v1");
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  updateStatus({ ollamaModelName: detected });
+  return detected;
 }
 
 function ensureWorker(): Worker | null {

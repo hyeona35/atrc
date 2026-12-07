@@ -148,12 +148,19 @@ export function MyForecastPanel({
 
   const handleClear = () => {
     triggerHaptic("light");
+    const prevSnapshot: MyForecastState = { ...forecast };
     clearMyForecast();
     setForecast({});
     setSharedForecast(null);
     showToast({
       title: "내 예측 초기화됨",
+      description: "실수로 지웠다면 바로 되돌릴 수 있습니다.",
       variant: "info",
+      undoLabel: "실행 취소",
+      onUndo: () => {
+        writeMyForecast(prevSnapshot);
+        setForecast(prevSnapshot);
+      },
     });
   };
 

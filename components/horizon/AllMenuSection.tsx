@@ -19,6 +19,9 @@ import {
   removeSavedSignalById,
   removeSavedSocialById,
   restoreAtrcBackupPayload,
+  restoreSavedModel,
+  restoreSavedSignal,
+  restoreSavedSocialPost,
   setNotificationEnabled,
   writeWatchlistKeywords,
   type CustomFeedSource,
@@ -36,7 +39,6 @@ import {
   IconDocument,
   IconDownload,
   IconExternalLink,
-  IconHome,
   IconPlus,
   IconSparkles,
   IconTrash,
@@ -57,7 +59,6 @@ export interface AllMenuSectionProps {
   newSignalIds: Set<string>;
   isLoadingIntel: boolean;
   isStandalonePwa: boolean;
-  onGoHome: () => void;
   onNavigateSection: (sectionId: "overview" | "signals" | "x-feed" | "models" | "macro") => void;
   onOpenAiModal: () => void;
   onInstallPwa: () => void;
@@ -83,7 +84,6 @@ export function AllMenuSection({
   newSignalIds,
   isLoadingIntel,
   isStandalonePwa,
-  onGoHome,
   onNavigateSection,
   onOpenAiModal,
   onInstallPwa,
@@ -259,7 +259,34 @@ export function AllMenuSection({
 
   const handleRemoveKeyword = (kw: string) => {
     triggerHaptic("light");
+    const prevKeywords = [...watchlistKeywords];
     writeWatchlistKeywords(watchlistKeywords.filter((k) => k !== kw));
+    showToast({
+      title: `'${kw}' 키워드 삭제됨`,
+      variant: "info",
+      undoLabel: "실행 취소",
+      onUndo: () => {
+        writeWatchlistKeywords(prevKeywords);
+      },
+    });
+  };
+
+  const handleCopyCitation = async (text: string, label: string) => {
+    triggerHaptic("light");
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast({
+        title: "인용 복사 완료",
+        description: `${label} 요약과 원문 링크를 복사했습니다.`,
+        variant: "success",
+      });
+    } catch {
+      showToast({
+        title: "복사 실패",
+        description: "클립보드 접근 권한을 확인해 주세요.",
+        variant: "warning",
+      });
+    }
   };
 
   const handleToggleBrowserNotification = (wantEnable: boolean) => {
@@ -424,33 +451,19 @@ export function AllMenuSection({
   return (
     <section aria-labelledby="all-menu-heading" className="space-y-8">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div className="space-y-1">
-          <h2
-            id="all-menu-heading"
-            className="text-xl sm:text-2xl font-extrabold tracking-tight text-base-content"
-          >
-            전체보기 · 도구 및 보관함
-          </h2>
-          <p
-            className="text-sm leading-relaxed"
-            style={{ color: "var(--label-secondary)" }}
-          >
-            통합 저장함, 오늘의 브리핑 리포트, 키워드 알림, JSON 백업 및 앱 설정을 한곳에서 관리합니다.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic("selection");
-            onGoHome();
-          }}
-          className="min-h-11 px-3.5 rounded-2xl text-xs font-semibold inline-flex items-center gap-1.5 border border-base-content/15 text-base-content hover:bg-base-content/5 shrink-0 self-start sm:self-auto pst-press"
+      <div className="space-y-1">
+        <h2
+          id="all-menu-heading"
+          className="text-xl sm:text-2xl font-extrabold tracking-tight text-base-content"
         >
-          <IconHome className="w-4 h-4" />
-          <span>요약보기(홈)로 이동</span>
-        </button>
+          전체보기 · 도구 및 보관함
+        </h2>
+        <p
+          className="text-sm leading-relaxed"
+          style={{ color: "var(--label-secondary)" }}
+        >
+          통합 저장함, 오늘의 브리핑 리포트, 키워드 알림, JSON 백업 및 앱 설정을 한곳에서 관리합니다.
+        </p>
       </div>
 
       {/* Editorial Underline Tabs */}
@@ -589,7 +602,21 @@ export function AllMenuSection({
                               {item.summaryKo}
                             </p>
                           </div>
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              aria-label="요약 복사"
+                              title="요약 복사"
+                              onClick={() =>
+                                void handleCopyCitation(
+                                  `**[${item.sourceName}] ${item.titleKo}**\n> ${item.summaryKo}\n- 원문: ${item.url}`,
+                                  item.sourceName
+                                )
+                              }
+                              className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/75 hover:text-base-content hover:bg-base-content/5 pst-press"
+                            >
+                              <IconClipboard className="w-4 h-4" />
+                            </button>
                             <a
                               href={item.url}
                               target="_blank"
@@ -607,6 +634,13 @@ export function AllMenuSection({
                               onClick={() => {
                                 triggerHaptic("light");
                                 removeSavedSignalById(item.id);
+                                showToast({
+                                  title: "저장된 시그널 해제됨",
+                                  description: item.titleKo,
+                                  variant: "info",
+                                  undoLabel: "실행 취소",
+                                  onUndo: () => restoreSavedSignal(item),
+                                });
                               }}
                               className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/60 hover:text-error hover:bg-error/10 pst-press"
                             >
@@ -650,7 +684,21 @@ export function AllMenuSection({
                               {post.summaryKo}
                             </p>
                           </div>
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              aria-label="요약 복사"
+                              title="요약 복사"
+                              onClick={() =>
+                                void handleCopyCitation(
+                                  `[${post.tier}] ${post.authorName} (${post.handle}) · ${post.sourceLabel}\n${post.summaryKo}\n${post.url}`,
+                                  post.authorName
+                                )
+                              }
+                              className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/75 hover:text-base-content hover:bg-base-content/5 pst-press"
+                            >
+                              <IconClipboard className="w-4 h-4" />
+                            </button>
                             <a
                               href={post.url}
                               target="_blank"
@@ -668,6 +716,13 @@ export function AllMenuSection({
                               onClick={() => {
                                 triggerHaptic("light");
                                 removeSavedSocialById(post.id);
+                                showToast({
+                                  title: "저장된 포스트 해제됨",
+                                  description: `${post.authorName} (${post.handle})`,
+                                  variant: "info",
+                                  undoLabel: "실행 취소",
+                                  onUndo: () => restoreSavedSocialPost(post),
+                                });
                               }}
                               className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/60 hover:text-error hover:bg-error/10 pst-press"
                             >
@@ -713,6 +768,13 @@ export function AllMenuSection({
                             onClick={() => {
                               triggerHaptic("light");
                               removeSavedModelById(model.id);
+                              showToast({
+                                title: "관심 모델 해제됨",
+                                description: model.name,
+                                variant: "info",
+                                undoLabel: "실행 취소",
+                                onUndo: () => restoreSavedModel(model),
+                              });
                             }}
                             className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/60 hover:text-error hover:bg-error/10 shrink-0 pst-press"
                           >

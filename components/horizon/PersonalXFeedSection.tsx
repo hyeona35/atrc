@@ -26,6 +26,7 @@ import {
   IconExternalLink,
   IconLock,
   IconPlus,
+  IconSearch,
   IconSparkles,
   IconTrash,
 } from "@/components/ui/icons";
@@ -38,6 +39,7 @@ import {
   readCustomFeeds,
   readSavedSocialPosts,
   removeCustomFeed,
+  restoreCustomFeed,
   toggleSavedSocialPost,
   type CustomFeedKind,
   type CustomFeedSource,
@@ -88,6 +90,7 @@ export function PersonalXFeedSection() {
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>("all");
   const [excludeHype, setExcludeHype] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [showMobileSearch, setShowMobileSearch] = useState<boolean>(false);
 
   const [isLoadingFeed, setIsLoadingFeed] = useState<boolean>(true);
   const [isLoadingCustom, setIsLoadingCustom] = useState<boolean>(false);
@@ -294,10 +297,24 @@ export function PersonalXFeedSection() {
 
   const handleRemoveCustomSource = async (id: string) => {
     triggerHaptic("light");
+    const removed = customFeeds.find((f) => f.id === id);
     const next = removeCustomFeed(id);
     setCustomFeeds(next);
     if (next.length === 0 && channelFilter === "custom") {
       setChannelFilter("all");
+    }
+    if (removed) {
+      showToast({
+        title: "커스텀 피드 삭제됨",
+        description: `${removed.label} (${removed.value})`,
+        variant: "info",
+        undoLabel: "실행 취소",
+        onUndo: () => {
+          const restored = restoreCustomFeed(removed);
+          setCustomFeeds(restored);
+          void fetchCustomFeedData(restored, false);
+        },
+      });
     }
     await fetchCustomFeedData(next, false);
   };
@@ -557,25 +574,25 @@ export function PersonalXFeedSection() {
         : "API 키 없이 자동 수집 중";
 
   return (
-    <section aria-labelledby="x-feed-heading" className="space-y-8">
+    <section aria-labelledby="x-feed-heading" className="space-y-4 sm:space-y-7">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div className="space-y-1.5">
+      <div className="flex items-center sm:items-end justify-between gap-2 sm:gap-3">
+        <div className="space-y-1 min-w-0">
           <h2
             id="x-feed-heading"
             className="text-xl sm:text-2xl font-extrabold tracking-tight text-base-content"
           >
-            주요 인물 X · 소셜 실시간 피드
+            주요 인물 X · 소셜 피드
           </h2>
           <p
-            className="text-sm leading-relaxed"
+            className="hidden sm:block text-sm leading-relaxed"
             style={{ color: "var(--label-secondary)" }}
           >
             별도 API 키 없이 X 공개 타임라인·Bluesky 공개 API·1차 연구 블로그에서 검증된 S~D 등급 30인의 최신 발언을 즉시 수집하고 한국어로 요약합니다.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <Button
             variant="ghost"
             size="sm"
@@ -584,7 +601,8 @@ export function PersonalXFeedSection() {
             loadingLabel="수집 중…"
             onClick={() => loadXFeed(tierFilter, true)}
           >
-            최신 포스트 동기화
+            <span className="hidden sm:inline">최신 포스트 동기화</span>
+            <span className="sm:hidden">동기화</span>
           </Button>
         </div>
       </div>
@@ -905,12 +923,12 @@ export function PersonalXFeedSection() {
       )}
 
       {/* Tier, Channel & Search Controls */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="space-y-2.5 sm:space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
           <div
             role="group"
             aria-label="인물 티어 등급 필터"
-            className="flex flex-wrap items-center gap-1.5"
+            className="flex flex-nowrap overflow-x-auto sm:flex-wrap items-center gap-1.5 max-w-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {(
               [
@@ -934,7 +952,7 @@ export function PersonalXFeedSection() {
                     setChannelFilter("all");
                     void loadXFeed(tab.id, false);
                   }}
-                  className={`min-h-11 px-3.5 rounded-2xl text-xs font-semibold transition-colors pst-press ${
+                  className={`shrink-0 whitespace-nowrap min-h-11 px-3.5 rounded-2xl text-xs font-semibold transition-colors pst-press ${
                     active
                       ? "bg-primary text-primary-content"
                       : "bg-base-100 text-base-content/75 hover:text-base-content border border-base-content/10"
@@ -946,21 +964,41 @@ export function PersonalXFeedSection() {
             })}
           </div>
 
-          <Switch
-            label="과장 주의 자동 제외"
-            checked={excludeHype}
-            onChange={(checked) => {
-              triggerHaptic("selection");
-              setExcludeHype(checked);
-            }}
-          />
+          <div className="flex items-center justify-between sm:justify-end gap-2">
+            <Switch
+              label="과장 주의 자동 제외"
+              checked={excludeHype}
+              onChange={(checked) => {
+                triggerHaptic("selection");
+                setExcludeHype(checked);
+              }}
+            />
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic("selection");
+                setShowMobileSearch((v) => !v);
+              }}
+              aria-expanded={showMobileSearch || searchQuery.length > 0}
+              aria-label="인물·키워드 검색창 열기"
+              className={`sm:hidden shrink-0 inline-flex items-center gap-1.5 min-w-11 min-h-11 px-2.5 rounded-xl text-xs font-semibold transition-colors pst-press ${
+                showMobileSearch || searchQuery.length > 0
+                  ? "text-primary bg-primary/10"
+                  : "text-base-content/75 hover:text-base-content"
+              }`}
+            >
+              <IconSearch className="w-4 h-4" />
+              <span>검색</span>
+            </button>
+          </div>
         </div>
 
         {/* Underline Channel Sub-Filter (Editorial, no pill boxes) */}
         <div
           role="group"
           aria-label="수집 채널 필터"
-          className="flex flex-wrap items-center gap-5 border-b border-base-content/10"
+          className="flex flex-nowrap overflow-x-auto sm:flex-wrap items-center gap-4 sm:gap-5 border-b border-base-content/10 max-w-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {(
             [
@@ -1005,7 +1043,7 @@ export function PersonalXFeedSection() {
                   triggerHaptic("selection");
                   setChannelFilter(ch.id);
                 }}
-                className={`min-h-11 -mb-px pb-1 border-b-2 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors pst-press ${
+                className={`shrink-0 whitespace-nowrap min-h-11 -mb-px pb-1 border-b-2 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors pst-press ${
                   active
                     ? "border-primary text-base-content"
                     : "border-transparent text-base-content/60 hover:text-base-content"
@@ -1020,13 +1058,15 @@ export function PersonalXFeedSection() {
           })}
         </div>
 
-        <TextField
-          label="인물 · 기관 · 키워드 검색"
-          value={searchQuery}
-          onChange={setSearchQuery}
-          inputMode="search"
-          placeholder="이름, @핸들, 기관명(METR/Epoch) 또는 키워드 검색"
-        />
+        <div className={showMobileSearch || searchQuery ? "block" : "hidden sm:block"}>
+          <TextField
+            label="인물 · 기관 · 키워드 검색"
+            value={searchQuery}
+            onChange={setSearchQuery}
+            inputMode="search"
+            placeholder="이름, @핸들, 기관명(METR/Epoch) 또는 키워드 검색"
+          />
+        </div>
 
         {activeTierMeta && (
           <div className="px-4 py-3 rounded-2xl bg-base-200/45 border border-base-content/10 text-xs space-y-1">
