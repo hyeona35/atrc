@@ -16,6 +16,12 @@ import {
 } from "@/components/ui/icons";
 import { useToast } from "@/context/OverlayContext";
 import { triggerHaptic } from "@/lib/haptics";
+import {
+  ATRC_STORE_EVENT,
+  getMarketOddsSeries,
+  readHistoryLedger,
+  type TelemetryHistoryEntry,
+} from "@/lib/storage/atrcStore";
 import { MyForecastPanel } from "./MyForecastPanel";
 
 interface CountdownParts {
@@ -92,12 +98,15 @@ export function HeroMultiClock({
   const [showAllMarkets, setShowAllMarkets] = useState<boolean>(false);
   const [rdSpeedupFactor, setRdSpeedupFactor] = useState<number>(1.0);
   const [infraOffsetMonths, setInfraOffsetMonths] = useState<number>(0);
+  const [historyLedger, setHistoryLedger] = useState<TelemetryHistoryEntry[]>([]);
   const { showToast } = useToast();
 
   useEffect(() => {
     const updateClock = () => setNowMs(Date.now());
+    const syncHistory = () => setHistoryLedger(readHistoryLedger());
     const initialTimer = window.setTimeout(() => {
       updateClock();
+      syncHistory();
       const params = new URLSearchParams(window.location.search);
       if (
         params.has("mySeed") ||
@@ -108,9 +117,11 @@ export function HeroMultiClock({
         setShowMyForecast(true);
       }
     }, 0);
+    window.addEventListener(ATRC_STORE_EVENT, syncHistory);
     const interval = window.setInterval(updateClock, 1000);
     return () => {
       window.clearTimeout(initialTimer);
+      window.removeEventListener(ATRC_STORE_EVENT, syncHistory);
       window.clearInterval(interval);
     };
   }, []);
@@ -566,10 +577,10 @@ export function HeroMultiClock({
                   step={0.05}
                   value={rdSpeedupFactor}
                   onChange={(e) => setRdSpeedupFactor(Number.parseFloat(e.target.value))}
-                  className="range range-xs range-primary w-full"
+                  className="w-full h-11 min-h-11 accent-primary cursor-pointer"
                 />
                 <div
-                  className="flex justify-between text-[11px] font-mono"
+                  className="flex justify-between text-[11px] font-mono -mt-2"
                   style={{ color: "var(--label-secondary)" }}
                 >
                   <span>0.7x (정체)</span>
@@ -600,10 +611,10 @@ export function HeroMultiClock({
                   step={1}
                   value={infraOffsetMonths}
                   onChange={(e) => setInfraOffsetMonths(Number.parseInt(e.target.value, 10))}
-                  className="range range-xs range-secondary w-full"
+                  className="w-full h-11 min-h-11 accent-secondary cursor-pointer"
                 />
                 <div
-                  className="flex justify-between text-[11px] font-mono"
+                  className="flex justify-between text-[11px] font-mono -mt-2"
                   style={{ color: "var(--label-secondary)" }}
                 >
                   <span>-6개월 (조기 증설)</span>
@@ -806,7 +817,7 @@ export function HeroMultiClock({
                     triggerHaptic("light");
                     setShowAllMarkets((prev) => !prev);
                   }}
-                  className="text-xs font-semibold text-primary hover:underline pst-press"
+                  className="min-h-11 px-1.5 inline-flex items-center text-xs font-semibold text-primary hover:underline pst-press cursor-pointer"
                 >
                   {showAllMarkets
                     ? "상위 3개만"
@@ -819,31 +830,83 @@ export function HeroMultiClock({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {predictionMarkets
               .slice(0, showAllMarkets ? predictionMarkets.length : 3)
-              .map((pm) => (
-              <a
-                key={pm.id}
-                href={pm.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-3.5 rounded-2xl material-regular hover:border-primary/40 border border-base-content/10 transition-colors flex flex-col justify-between gap-2 group"
-              >
-                <p className="text-xs font-semibold text-base-content leading-snug line-clamp-2 group-hover:text-primary transition-colors">
-                  {pm.titleKo}
-                </p>
-                <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums">
-                  <span className="font-extrabold text-primary">
-                    YES {pm.yesProbabilityPercent.toFixed(1)}%
-                  </span>
-                  <span
-                    className="inline-flex items-center gap-1"
-                    style={{ color: "var(--label-secondary)" }}
+              .map((pm) => {
+                const { points, deltaPp } = getMarketOddsSeries(
+                  pm.id,
+                  historyLedger
+                );
+                const hasSpark = points.length >= 2;
+                let sparkPath = "";
+                if (hasSpark) {
+                  const minV = Math.min(...points) - 1;
+                  const maxV = Math.max(...points) + 1;
+                  const span = Math.max(2, maxV - minV);
+                  sparkPath = points
+                    .map((val, idx) => {
+                      const x = (idx / (points.length - 1)) * 36;
+                      const y = 12 - ((val - minV) / span) * 10;
+                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                    })
+                    .join(" ");
+                }
+
+                return (
+                  <a
+                    key={pm.id}
+                    href={pm.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-3.5 rounded-2xl material-regular hover:border-primary/40 border border-base-content/10 transition-colors flex flex-col justify-between gap-2 group"
                   >
-                    ${(pm.volumeUsd / 1000).toFixed(0)}K Vol
-                    <IconExternalLink className="w-3 h-3 opacity-60" />
-                  </span>
-                </div>
-              </a>
-            ))}
+                    <p className="text-xs font-semibold text-base-content leading-snug line-clamp-2 group-hover:text-primary transition-colors">
+                      {pm.titleKo}
+                    </p>
+                    <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-extrabold text-primary">
+                          YES {pm.yesProbabilityPercent.toFixed(1)}%
+                        </span>
+                        {deltaPp !== null && Math.abs(deltaPp) >= 0.1 && (
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              deltaPp > 0 ? "text-success" : "text-warning"
+                            }`}
+                          >
+                            {deltaPp > 0
+                              ? `+${deltaPp.toFixed(1)}p`
+                              : `${deltaPp.toFixed(1)}p`}
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className="inline-flex items-center gap-1.5"
+                        style={{ color: "var(--label-secondary)" }}
+                      >
+                        {hasSpark && (
+                          <svg
+                            width="36"
+                            height="14"
+                            viewBox="0 0 36 14"
+                            aria-hidden="true"
+                            className="text-primary/80 shrink-0"
+                          >
+                            <polyline
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.5"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              points={sparkPath}
+                            />
+                          </svg>
+                        )}
+                        ${(pm.volumeUsd / 1000).toFixed(0)}K Vol
+                        <IconExternalLink className="w-3 h-3 opacity-60" />
+                      </span>
+                    </div>
+                  </a>
+                );
+              })}
           </div>
         </div>
       )}

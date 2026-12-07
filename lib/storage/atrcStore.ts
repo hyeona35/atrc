@@ -1,6 +1,11 @@
 import type { InfluencerTier } from "@/lib/data/eventHorizonData";
 import { ENSEMBLE_CLOCKS } from "@/lib/data/eventHorizonData";
-import type { LiveFrontierModel, LiveSignalItem, PredictionMarketItem } from "@/lib/server/liveIntel";
+import type {
+  LiveFrontierModel,
+  LiveIntelPayload,
+  LiveSignalItem,
+  PredictionMarketItem,
+} from "@/lib/server/liveIntel";
 
 export const ATRC_STORE_EVENT = "atrc-store-change";
 
@@ -15,6 +20,7 @@ const KEYS = {
   myForecast: "atrc_my_forecast_v1",
   visitState: "atrc_visit_state_v1",
   notificationPrefs: "atrc_notification_prefs_v1",
+  historyLedger: "atrc_history_ledger_v1",
 } as const;
 
 export const DEFAULT_WATCHLIST_KEYWORDS = ["Opus", "METR", "ARC-AGI", "Mistral"];
@@ -85,6 +91,16 @@ export interface NotificationPrefs {
   notifiedIds: string[];
 }
 
+export interface TelemetryHistoryEntry {
+  timestampIso: string;
+  polymarketOdds: Record<string, number>;
+  medianBlendedPrice: number | null;
+  liveModelsCount: number;
+  openWeightCount: number;
+  reasoningPaperRatioPercent: number;
+  signalsCount: number;
+}
+
 export interface AtrcBackupPayload {
   schema: "atrc-backup-v1";
   exportedAtIso: string;
@@ -95,6 +111,7 @@ export interface AtrcBackupPayload {
   customFeeds: CustomFeedSource[];
   myForecast: MyForecastState;
   notificationPrefs: NotificationPrefs;
+  historyLedger?: TelemetryHistoryEntry[];
 }
 
 function isBrowser(): boolean {
@@ -714,6 +731,156 @@ export function dispatchKeywordBrowserNotifications(
   return toNotify.length;
 }
 
+// ---------- Historical Telemetry Ledger (Privacy-First Local Store) ----------
+
+const MAX_HISTORY_ENTRIES = 60;
+
+function parseUsdPriceSimple(label: string): number | null {
+  if (label === "무료") return 0;
+  if (!label.startsWith("$")) return null;
+  const num = Number.parseFloat(label.slice(1));
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+function sanitizeHistoryEntry(raw: unknown): TelemetryHistoryEntry | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Partial<TelemetryHistoryEntry>;
+  if (typeof obj.timestampIso !== "string") return null;
+  const odds: Record<string, number> = {};
+  if (obj.polymarketOdds && typeof obj.polymarketOdds === "object") {
+    for (const [k, v] of Object.entries(obj.polymarketOdds)) {
+      if (typeof k === "string" && typeof v === "number" && Number.isFinite(v)) {
+        odds[k] = v;
+      }
+    }
+  }
+  return {
+    timestampIso: obj.timestampIso,
+    polymarketOdds: odds,
+    medianBlendedPrice:
+      typeof obj.medianBlendedPrice === "number" && Number.isFinite(obj.medianBlendedPrice)
+        ? obj.medianBlendedPrice
+        : null,
+    liveModelsCount:
+      typeof obj.liveModelsCount === "number" && Number.isFinite(obj.liveModelsCount)
+        ? obj.liveModelsCount
+        : 0,
+    openWeightCount:
+      typeof obj.openWeightCount === "number" && Number.isFinite(obj.openWeightCount)
+        ? obj.openWeightCount
+        : 0,
+    reasoningPaperRatioPercent:
+      typeof obj.reasoningPaperRatioPercent === "number" &&
+      Number.isFinite(obj.reasoningPaperRatioPercent)
+        ? obj.reasoningPaperRatioPercent
+        : 0,
+    signalsCount:
+      typeof obj.signalsCount === "number" && Number.isFinite(obj.signalsCount)
+        ? obj.signalsCount
+        : 0,
+  };
+}
+
+export function readHistoryLedger(): TelemetryHistoryEntry[] {
+  const parsed = readJson<unknown>(KEYS.historyLedger, []);
+  if (!Array.isArray(parsed)) return [];
+  return parsed
+    .map(sanitizeHistoryEntry)
+    .filter((e): e is TelemetryHistoryEntry => e !== null)
+    .slice(-MAX_HISTORY_ENTRIES);
+}
+
+export function recordTelemetrySnapshot(
+  payload: LiveIntelPayload
+): TelemetryHistoryEntry[] {
+  if (!isBrowser()) return [];
+  const existing = readHistoryLedger();
+  const timestampIso =
+    typeof payload.updatedAtIso === "string" && Number.isFinite(Date.parse(payload.updatedAtIso))
+      ? payload.updatedAtIso
+      : new Date().toISOString();
+
+  const polymarketOdds: Record<string, number> = {};
+  for (const pm of payload.predictionMarkets ?? []) {
+    if (typeof pm.id === "string" && Number.isFinite(pm.yesProbabilityPercent)) {
+      polymarketOdds[pm.id] = Math.round(pm.yesProbabilityPercent * 10) / 10;
+    }
+  }
+
+  const blendedPrices = (payload.liveModels ?? [])
+    .map((m) => {
+      const pIn = parseUsdPriceSimple(m.promptPricePerMillion);
+      const pOut = parseUsdPriceSimple(m.completionPricePerMillion);
+      if (pIn === null && pOut === null) return null;
+      return ((pIn ?? 0) * 3 + (pOut ?? pIn ?? 0)) / 4;
+    })
+    .filter((v): v is number => v !== null && Number.isFinite(v))
+    .sort((a, b) => a - b);
+
+  const medianBlendedPrice =
+    blendedPrices.length > 0
+      ? Math.round(blendedPrices[Math.floor(blendedPrices.length / 2)]! * 1000) / 1000
+      : null;
+
+  const entry: TelemetryHistoryEntry = {
+    timestampIso,
+    polymarketOdds,
+    medianBlendedPrice,
+    liveModelsCount: payload.liveModels?.length ?? 0,
+    openWeightCount: (payload.liveModels ?? []).filter((m) => m.isOpenWeight).length,
+    reasoningPaperRatioPercent:
+      payload.stats?.reasoningAndAgentPaperRatioPercent ?? 0,
+    signalsCount: payload.signals?.length ?? 0,
+  };
+
+  const latest = existing[existing.length - 1];
+  let next: TelemetryHistoryEntry[];
+  if (latest) {
+    const bucketMs = 4 * 3600 * 1000;
+    const prevBucket = Math.floor(Date.parse(latest.timestampIso) / bucketMs);
+    const curBucket = Math.floor(Date.parse(entry.timestampIso) / bucketMs);
+    const hasSignificantOddMove = Object.entries(entry.polymarketOdds).some(
+      ([id, pct]) => {
+        const oldPct = latest.polymarketOdds[id];
+        return typeof oldPct === "number" && Math.abs(pct - oldPct) >= 0.5;
+      }
+    );
+    if (
+      prevBucket === curBucket &&
+      !hasSignificantOddMove &&
+      latest.liveModelsCount === entry.liveModelsCount
+    ) {
+      next = [...existing.slice(0, -1), entry];
+    } else {
+      next = [...existing, entry].slice(-MAX_HISTORY_ENTRIES);
+    }
+  } else {
+    next = [entry];
+  }
+
+  writeJson(KEYS.historyLedger, next);
+  emitStoreChange();
+  return next;
+}
+
+export function getMarketOddsSeries(
+  marketId: string,
+  ledger: TelemetryHistoryEntry[]
+): { points: number[]; deltaPp: number | null } {
+  const points: number[] = [];
+  for (const item of ledger) {
+    const val = item.polymarketOdds[marketId];
+    if (typeof val === "number" && Number.isFinite(val)) {
+      points.push(val);
+    }
+  }
+  const deltaPp =
+    points.length >= 2
+      ? Math.round((points[points.length - 1]! - points[points.length - 2]!) * 10) / 10
+      : null;
+  return { points, deltaPp };
+}
+
 // ---------- Morning Briefing Markdown Generator ----------
 
 export function generateMorningBriefingMarkdown(params: {
@@ -724,6 +891,7 @@ export function generateMorningBriefingMarkdown(params: {
   savedSignals: SavedSignalSnapshot[];
   savedSocial: SavedSocialSnapshot[];
   dailyDigestKo?: string;
+  historyLedger?: TelemetryHistoryEntry[];
 }): string {
   const today = new Date().toISOString().slice(0, 10);
   const lines: string[] = [];
@@ -788,10 +956,26 @@ export function generateMorningBriefingMarkdown(params: {
     lines.push("");
   }
 
-  // 4. Saved Highlights
+  // 4. Historical Trend Snapshot (when >= 2 local ledger snapshots exist)
+  if (params.historyLedger && params.historyLedger.length >= 2) {
+    const first = params.historyLedger[0]!;
+    const latest = params.historyLedger[params.historyLedger.length - 1]!;
+    const pricePart =
+      first.medianBlendedPrice !== null && latest.medianBlendedPrice !== null
+        ? `중앙 추론 단가 $${first.medianBlendedPrice.toFixed(2)} → $${latest.medianBlendedPrice.toFixed(2)}/1M`
+        : `추적 모델 ${latest.liveModelsCount}종 (오픈웨이트 ${latest.openWeightCount}종)`;
+    lines.push(`## 5. 관측 추세 스냅샷 (누적 ${params.historyLedger.length}회)`);
+    lines.push(`- ${pricePart}`);
+    lines.push(
+      `- arXiv 에이전트·추론 논문 비중: ${first.reasoningPaperRatioPercent}% → ${latest.reasoningPaperRatioPercent}%`
+    );
+    lines.push("");
+  }
+
+  // 5. Saved Highlights
   if (params.savedSignals.length > 0 || params.savedSocial.length > 0) {
     lines.push(
-      `## 5. 내 저장함 발췌 (시그널 ${params.savedSignals.length}건 · 소셜 ${params.savedSocial.length}건)`
+      `## 내 저장함 발췌 (시그널 ${params.savedSignals.length}건 · 소셜 ${params.savedSocial.length}건)`
     );
     for (const s of params.savedSignals.slice(0, 3)) {
       lines.push(`- [${s.sourceName}] ${s.titleKo} (${s.url})`);
@@ -822,6 +1006,7 @@ export function buildAtrcBackupPayload(): AtrcBackupPayload {
     customFeeds: readCustomFeeds(),
     myForecast: readMyForecast(),
     notificationPrefs: readNotificationPrefs(),
+    historyLedger: readHistoryLedger(),
   };
 }
 
@@ -899,6 +1084,13 @@ export function parseAtrcBackupJson(rawText: string): {
         : [],
     };
 
+    const historyLedger = Array.isArray(obj.historyLedger)
+      ? obj.historyLedger
+          .map(sanitizeHistoryEntry)
+          .filter((e): e is TelemetryHistoryEntry => e !== null)
+          .slice(-MAX_HISTORY_ENTRIES)
+      : undefined;
+
     return {
       ok: true,
       payload: {
@@ -914,6 +1106,7 @@ export function parseAtrcBackupJson(rawText: string): {
         customFeeds,
         myForecast,
         notificationPrefs,
+        ...(historyLedger ? { historyLedger } : {}),
       },
     };
   } catch {
@@ -936,5 +1129,8 @@ export function restoreAtrcBackupPayload(payload: AtrcBackupPayload): void {
   writeJson(KEYS.customFeeds, payload.customFeeds);
   writeJson(KEYS.myForecast, payload.myForecast);
   writeJson(KEYS.notificationPrefs, payload.notificationPrefs);
+  if (Array.isArray(payload.historyLedger)) {
+    writeJson(KEYS.historyLedger, payload.historyLedger.slice(-MAX_HISTORY_ENTRIES));
+  }
   emitStoreChange();
 }

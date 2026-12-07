@@ -58,6 +58,40 @@ function formatRelativeKoreanTime(iso: string, nowMs: number): string {
 }
 
 type CategoryFilter = "all" | "new" | "official" | "paper" | "ecosystem" | "watchlist" | "saved";
+export type SignalTopicId = "reasoning" | "release" | "safety" | "infra" | "science" | "policy";
+
+const SIGNAL_TOPIC_META: Array<{
+  id: SignalTopicId;
+  label: string;
+  barClass: string;
+}> = [
+  { id: "reasoning", label: "추론 · 에이전트", barClass: "bg-primary" },
+  { id: "release", label: "모델 · API 출시", barClass: "bg-secondary" },
+  { id: "safety", label: "안전 · 정렬 · 평가", barClass: "bg-warning" },
+  { id: "infra", label: "연산 · 반도체 · OSS", barClass: "bg-info" },
+  { id: "science", label: "바이오 · 과학 · 월드", barClass: "bg-success" },
+  { id: "policy", label: "경제 · 정책 · 거버넌스", barClass: "bg-base-content/40" },
+];
+
+function classifySignalTopic(item: LiveSignalItem): SignalTopicId {
+  const hay = `${item.sourceName} ${item.titleOriginal} ${item.summaryOriginal} ${item.titleKo}`.toLowerCase();
+  if (/(safety|alignment|interpret|eval|metr|benchmark|rsp|crypto|post-quantum|audit|hallucinat|security)/.test(hay)) {
+    return "safety";
+  }
+  if (/(bio|protein|alphafold|science|medical|physics|climate|math|theorem|world model|genie)/.test(hay)) {
+    return "science";
+  }
+  if (/(gpu|tpu|kernel|hbm|cluster|power|energy|gigawatt|open-source|open weight|github|oss|quantiz|flashattention)/.test(hay)) {
+    return "infra";
+  }
+  if (/(policy|regulat|law|govern|compute cap|labor|econom|job|wage|ubi)/.test(hay)) {
+    return "policy";
+  }
+  if (/(release|launch|introducing|announcing|api|model|gpt|claude|gemini|mistral|qwen|deepseek)/.test(hay)) {
+    return "release";
+  }
+  return "reasoning";
+}
 
 export interface SignalRadarColumnProps {
   signals: LiveSignalItem[];
@@ -74,6 +108,7 @@ export interface SignalRadarColumnProps {
   onViewAllSignals?: () => void;
   newSignalIds?: Set<string>;
   onMarkAllSeen?: () => void;
+  initialSearchQuery?: string;
 }
 
 export function SignalRadarColumn({
@@ -91,9 +126,11 @@ export function SignalRadarColumn({
   onViewAllSignals,
   newSignalIds,
   onMarkAllSeen,
+  initialSearchQuery,
 }: SignalRadarColumnProps) {
   const [nowMs, setNowMs] = useState<number>(BASELINE_ANCHOR_MS);
   const [category, setCategory] = useState<CategoryFilter>("all");
+  const [topicFilter, setTopicFilter] = useState<"all" | SignalTopicId>("all");
   const [excludeHype, setExcludeHype] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -106,6 +143,16 @@ export function SignalRadarColumn({
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
 
   const { showToast } = useToast();
+
+  useEffect(() => {
+    if (!initialSearchQuery || compactPreview) return;
+    const t = window.setTimeout(() => {
+      setCategory("all");
+      setTopicFilter("all");
+      setSearchQuery(initialSearchQuery);
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [initialSearchQuery, compactPreview]);
 
   useEffect(() => {
     const syncLocal = () => {
@@ -227,6 +274,30 @@ export function SignalRadarColumn({
     ).length;
   }, [signals, excludeHype, newSignalIds]);
 
+  const topicStats = useMemo(() => {
+    const active = signals.filter((s) => !excludeHype || !s.isHypeWarning);
+    const total = active.length;
+    const counts: Record<SignalTopicId, number> = {
+      reasoning: 0,
+      release: 0,
+      safety: 0,
+      infra: 0,
+      science: 0,
+      policy: 0,
+    };
+    for (const s of active) {
+      counts[classifySignalTopic(s)] += 1;
+    }
+    return {
+      total,
+      entries: SIGNAL_TOPIC_META.map((m) => ({
+        ...m,
+        count: counts[m.id],
+        pct: total > 0 ? Math.round((counts[m.id] / total) * 100) : 0,
+      })).filter((e) => e.count > 0),
+    };
+  }, [signals, excludeHype]);
+
   const filteredSignals = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const base = signals.filter((item) => {
@@ -242,6 +313,9 @@ export function SignalRadarColumn({
         if (excludeHype && item.isHypeWarning) return false;
         if (category !== "all" && item.sourceKind !== category) return false;
       }
+      if (!compactPreview && topicFilter !== "all") {
+        if (classifySignalTopic(item) !== topicFilter) return false;
+      }
       if (!q) return true;
       return (
         item.titleKo.toLowerCase().includes(q) ||
@@ -255,12 +329,41 @@ export function SignalRadarColumn({
     signals,
     excludeHype,
     category,
+    topicFilter,
     searchQuery,
     compactPreview,
     bookmarkedIds,
     watchlistKeywords,
     newSignalIds,
   ]);
+
+  const handleCopyFilteredSignals = async () => {
+    const targets = filteredSignals.slice(0, 10);
+    if (targets.length === 0) return;
+    triggerHaptic("light");
+    const md = [
+      `# ATRC 필터링 시그널 (${targets.length}건 · ${new Date().toISOString().slice(0, 10)})`,
+      "",
+      ...targets.map(
+        (s) =>
+          `- **[${s.sourceName}]** ${s.titleKo}\n  - ${s.summaryKo}\n  - ${s.url}`
+      ),
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(md);
+      showToast({
+        title: `현재 목록 ${targets.length}건 복사 완료`,
+        description: "필터링된 시그널 요약과 원문 링크를 클립보드에 복사했습니다.",
+        variant: "success",
+      });
+    } catch {
+      showToast({
+        title: "복사 실패",
+        description: "클립보드 접근 권한을 확인해 주세요.",
+        variant: "warning",
+      });
+    }
+  };
 
   return (
     <section
@@ -464,6 +567,16 @@ export function SignalRadarColumn({
               >
                 워치리스트 설정 ({watchlistKeywords.length})
               </button>
+              {filteredSignals.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyFilteredSignals()}
+                  className="min-h-11 px-3 rounded-2xl text-xs font-semibold inline-flex items-center gap-1.5 border border-base-content/15 text-base-content/80 hover:text-base-content hover:bg-base-content/5 pst-press"
+                >
+                  <IconClipboard className="w-3.5 h-3.5" />
+                  <span>현재 목록 복사</span>
+                </button>
+              )}
               {bookmarkedIds.some((id) => signals.some((s) => s.id === id)) && (
                 <Button
                   variant="ghost"
@@ -477,6 +590,84 @@ export function SignalRadarColumn({
               )}
             </div>
           </div>
+
+          {topicStats.entries.length > 0 && (
+            <div className="pt-3 border-t border-base-content/10 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-base-content/80">
+                  오늘의 시그널 주제 분포 ({topicStats.total}건)
+                </span>
+                {topicFilter !== "all" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic("light");
+                      setTopicFilter("all");
+                    }}
+                    className="min-h-11 -my-3 px-1.5 font-semibold text-primary hover:underline pst-press"
+                  >
+                    주제 필터 해제
+                  </button>
+                )}
+              </div>
+
+              <div
+                className="h-1.5 w-full rounded-full bg-base-content/10 overflow-hidden flex"
+                aria-hidden="true"
+              >
+                {topicStats.entries.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className={`h-full transition-all duration-300 ${entry.barClass}`}
+                    style={{
+                      width: `${
+                        topicStats.total > 0
+                          ? (entry.count / topicStats.total) * 100
+                          : 0
+                      }%`,
+                    }}
+                  />
+                ))}
+              </div>
+
+              <div
+                role="group"
+                aria-label="시그널 주제별 필터"
+                className="flex flex-nowrap overflow-x-auto sm:flex-wrap items-center gap-2 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
+                {topicStats.entries.map((entry) => {
+                  const active = topicFilter === entry.id;
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        triggerHaptic("selection");
+                        setTopicFilter((prev) =>
+                          prev === entry.id ? "all" : entry.id
+                        );
+                      }}
+                      className={`shrink-0 whitespace-nowrap min-h-11 -mb-px border-b-2 px-1 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors pst-press cursor-pointer ${
+                        active
+                          ? "border-primary text-base-content"
+                          : "border-transparent text-base-content/65 hover:text-base-content"
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${entry.barClass}`}
+                        aria-hidden="true"
+                      />
+                      <span>{entry.label}</span>
+                      <span className="font-mono tabular-nums opacity-70">
+                        {entry.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {showWatchlistEditor && (
             <div className="pt-4 border-t border-base-content/10 space-y-3">

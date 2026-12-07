@@ -3,7 +3,7 @@
   "name": "pstui",
   "version": "0.2.0",
   "description": "Modern Liquid Glass Web Design System on Next.js 16, Tailwind CSS v4, and DaisyUI 5",
-  "generatedAt": "2026-12-07T07:25:33.981Z",
+  "generatedAt": "2026-12-07T14:31:25.075Z",
   "framework": {
     "next": "16.4.6",
     "react": "19.3.1",
@@ -57,7 +57,7 @@
     "components/ui/VirtualList.tsx": "sha256:10a4d50e6c1693438702df976cbe280549fea70691e284f0116563318240b580",
     "components/ui/icons.tsx": "sha256:818a98f15f5f15feebd318a294390e8a12a579c86d3bb26d005d026c05722bba",
     "components/ui/index.ts": "sha256:9419f3c6e12d38658022d928c2e01813dd7fb7c8d2ad1b31055b4943ef353901",
-    "components/layout/AppShell.tsx": "sha256:3ae7c6eac4c8dfcf8d60bc739ccc9b15651babd30a29a03d24b71366f8525334",
+    "components/layout/AppShell.tsx": "sha256:ce4ee352b74f0d8249d82d0dd61a6caea83f55d04d5d19ae6c7a3983913077f0",
     "context/OverlayContext.tsx": "sha256:314ed6051965a8177118b6b4e5ab3e9b2656e4d24870a1dcad60dec5f3c8008d",
     "context/AuthContext.tsx": "sha256:7e472fe589fc28e09b242c2afb6a604a4ff8549b5974d6e730bb62215d8dc255",
     "components/providers/ClientRuntimeProvider.tsx": "sha256:307f2d8ead2a35c41fdf81ffb34841d260f82ecd56c97c566044a2cfd6dd4545",

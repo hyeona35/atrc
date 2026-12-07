@@ -105,6 +105,16 @@ export interface AuditChangelogItem {
   detail: string;
 }
 
+export interface LabScoreboardEntry {
+  id: string;
+  providerKey: string;
+  labName: string;
+  flagshipFocus: string;
+  safetyFramework: string;
+  openness: "API 전용" | "오픈웨이트" | "하이브리드";
+  strengthSummary: string;
+}
+
 /**
  * Deterministic SSR/Client baseline timestamp: 2026-11-25T09:00:00+09:00
  * Prevents synchronous Date.now() prerender errors under Next.js 16 cacheComponents: true.
@@ -1051,5 +1061,71 @@ export const INCIDENT_CASE_FILES: IncidentCaseFile[] = [
     timelineLogs: [
       { date: "2026-08-19", event: "키워드·증거 가드레일에 의해 메인 스트림 노출 자동 차단" },
     ],
+  },
+];
+
+export const LAB_SCOREBOARD: LabScoreboardEntry[] = [
+  {
+    id: "lab-anthropic",
+    providerKey: "Anthropic",
+    labName: "Anthropic",
+    flagshipFocus: "에이전트 자율 코딩 · 장기 추론",
+    safetyFramework: "RSP v2 (ASL-3/4 감사)",
+    openness: "API 전용",
+    strengthSummary: "SWE-Bench 95.0% · ARC-AGI-3 81.2% · 해석가능성 및 정렬 안전 선도",
+  },
+  {
+    id: "lab-openai",
+    providerKey: "OpenAI",
+    labName: "OpenAI",
+    flagshipFocus: "범용 추론 · 음성/비전 에이전트",
+    safetyFramework: "Preparedness Framework",
+    openness: "하이브리드",
+    strengthSummary: "Test-Time Compute 선도 · BioBasicsBench 67% · Stargate 기가와트 증설",
+  },
+  {
+    id: "lab-google",
+    providerKey: "Google DeepMind",
+    labName: "Google DeepMind",
+    flagshipFocus: "초장문 컨텍스트 · 과학/월드모델",
+    safetyFramework: "Frontier Safety Framework",
+    openness: "하이브리드",
+    strengthSummary: "2M 네이티브 컨텍스트 · AlphaFold/Genie 물리 월드모델 · 자체 TPU 수직계열화",
+  },
+  {
+    id: "lab-deepseek",
+    providerKey: "DeepSeek",
+    labName: "DeepSeek",
+    flagshipFocus: "고효율 MoE · RL 추론 오픈웨이트",
+    safetyFramework: "오픈 연구 보고서 · MIT/기반 공개",
+    openness: "오픈웨이트",
+    strengthSummary: "추론 가성비(Pareto) 극대화 · FP8/MLA 커널 혁신으로 API 단가 하락 견인",
+  },
+  {
+    id: "lab-qwen",
+    providerKey: "Qwen",
+    labName: "Qwen (Alibaba)",
+    flagshipFocus: "다국어 코딩 · 경량 온디바이스 가중치",
+    safetyFramework: "Apache 2.0 / 오픈 모델 카드",
+    openness: "오픈웨이트",
+    strengthSummary: "0.5B~초대형 전 라인업 오픈웨이트 배포 · 아시아 언어 및 도구 호출 강점",
+  },
+  {
+    id: "lab-xai",
+    providerKey: "xAI",
+    labName: "xAI",
+    flagshipFocus: "실시간 소셜 · 기가와트 클러스터 학습",
+    safetyFramework: "Risk Management Policy",
+    openness: "하이브리드",
+    strengthSummary: "Colossus 단일 기가와트 캠퍼스 조기 가동 · 빠른 사전학습 스케일업",
+  },
+  {
+    id: "lab-mistral",
+    providerKey: "Mistral",
+    labName: "Mistral AI",
+    flagshipFocus: "유럽 주권 AI · 저지연 코딩/엣지",
+    safetyFramework: "EU AI Act 체계 준수",
+    openness: "하이브리드",
+    strengthSummary: "온프레미스·경량 엔터프라이즈 배포 및 유럽 오픈 생태계 거점",
   },
 ];

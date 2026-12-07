@@ -7,6 +7,7 @@ import {
 } from "@/components/layout/AppShell";
 import {
   ErrorBoundary,
+  Kbd,
   type BottomBarItem,
   type CommandMenuItem,
   type SidebarNavItem,
@@ -22,6 +23,7 @@ import {
   IconGrid,
   IconLayers,
   IconMenu,
+  IconSliders,
   IconSparkles,
   IconUser,
 } from "@/components/ui/icons";
@@ -29,6 +31,7 @@ import { useModal, useToast } from "@/context/OverlayContext";
 import {
   CORE_BENCHMARKS,
   INFLUENCER_ACCOUNTS,
+  LAB_SCOREBOARD,
 } from "@/lib/data/eventHorizonData";
 import type {
   LiveFrontierModel,
@@ -52,6 +55,7 @@ import {
   matchSignalWatchlist,
   readVisitState,
   readWatchlistKeywords,
+  recordTelemetrySnapshot,
   syncLegacySignalSnapshots,
   type VisitDeltaState,
 } from "@/lib/storage/atrcStore";
@@ -309,6 +313,11 @@ export function EventHorizonWorkspace({
     seenSignalIds: [],
   });
   const [watchlistKeywords, setWatchlistKeywords] = useState<string[]>([]);
+  const [sectionSearchSeed, setSectionSearchSeed] = useState<{
+    section: HorizonSectionId;
+    query: string;
+    nonce: number;
+  } | null>(null);
 
   const aiStatus = useOnDeviceAi();
   const pwaState = usePwaInstall();
@@ -330,6 +339,18 @@ export function EventHorizonWorkspace({
       setHasBrowserBack(sameOriginReferrer && window.history.length > 1);
       setVisitState(initializeSessionVisitTracker());
       setWatchlistKeywords(readWatchlistKeywords());
+      if (initialSection === "overview") {
+        const secParam = new URLSearchParams(window.location.search).get("section");
+        if (
+          secParam === "signals" ||
+          secParam === "x-feed" ||
+          secParam === "models" ||
+          secParam === "macro" ||
+          secParam === "more"
+        ) {
+          setActiveSection(secParam);
+        }
+      }
     }, 0);
     const syncStore = () => {
       setVisitState(readVisitState());
@@ -340,7 +361,7 @@ export function EventHorizonWorkspace({
       window.clearTimeout(timer);
       window.removeEventListener(ATRC_STORE_EVENT, syncStore);
     };
-  }, []);
+  }, [initialSection]);
 
   const newSignalIds = useMemo(
     () => computeNewSignalIds(signals, visitState),
@@ -382,6 +403,9 @@ export function EventHorizonWorkspace({
         setActiveSources(payload.activeSources ?? []);
         setUpdatedAtIso(payload.updatedAtIso);
         setLiveStats(payload.stats);
+        if (mergedSignals.length > 0 || (payload.liveModels?.length ?? 0) > 0) {
+          recordTelemetrySnapshot(payload);
+        }
         if (mergedSignals.length > 0) {
           writeOfflineSnapshot(payload);
           syncLegacySignalSnapshots(mergedSignals);
@@ -625,6 +649,30 @@ export function EventHorizonWorkspace({
     }
   }, [showToast, handleOpenAiModal]);
 
+  const syncUrlForSection = useCallback((sec: HorizonSectionId) => {
+    if (typeof window === "undefined") return;
+    if (sec === "x-feed") {
+      if (window.location.pathname !== "/x-feed" || window.location.search) {
+        window.history.replaceState(null, "", "/x-feed");
+      }
+      return;
+    }
+    if (sec === "overview") {
+      const params = new URLSearchParams(window.location.search);
+      params.delete("section");
+      const qs = params.toString();
+      const target = qs ? `/?${qs}` : "/";
+      if (`${window.location.pathname}${window.location.search}` !== target) {
+        window.history.replaceState(null, "", target);
+      }
+      return;
+    }
+    const target = `/?section=${sec}`;
+    if (`${window.location.pathname}${window.location.search}` !== target) {
+      window.history.replaceState(null, "", target);
+    }
+  }, []);
+
   const handleSelectSection = useCallback(
     (sectionId: string) => {
       if (
@@ -639,16 +687,13 @@ export function EventHorizonWorkspace({
           setSectionHistory((prev) => [...prev.slice(-19), activeSection]);
         }
         setActiveSection(sectionId);
+        syncUrlForSection(sectionId);
         if (typeof window !== "undefined") {
-          const targetPath = sectionId === "x-feed" ? "/x-feed" : "/";
-          if (window.location.pathname !== targetPath) {
-            window.history.replaceState(null, "", targetPath);
-          }
           window.scrollTo({ top: 0, behavior: "smooth" });
         }
       }
     },
-    [activeSection]
+    [activeSection, syncUrlForSection]
   );
 
   const openMoreTab = useCallback(
@@ -666,11 +711,8 @@ export function EventHorizonWorkspace({
       const prevSection = sectionHistory[sectionHistory.length - 1]!;
       setSectionHistory((prev) => prev.slice(0, -1));
       setActiveSection(prevSection);
+      syncUrlForSection(prevSection);
       if (typeof window !== "undefined") {
-        const targetPath = prevSection === "x-feed" ? "/x-feed" : "/";
-        if (window.location.pathname !== targetPath) {
-          window.history.replaceState(null, "", targetPath);
-        }
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
       return;
@@ -678,7 +720,95 @@ export function EventHorizonWorkspace({
     if (hasBrowserBack && typeof window !== "undefined") {
       window.history.back();
     }
-  }, [sectionHistory, hasBrowserBack]);
+  }, [sectionHistory, hasBrowserBack, syncUrlForSection]);
+
+  const handleOpenShortcutsModal = useCallback(() => {
+    openModal({
+      id: "keyboard-shortcuts-guide",
+      title: "키보드 단축키 안내",
+      description:
+        "데스크톱 및 외장 키보드 환경에서 관측소 전 영역을 빠르게 오가는 단축키입니다.",
+      size: "sm",
+      content: (
+        <div className="divide-y divide-base-content/10 border-y border-base-content/10 text-xs">
+          {[
+            { label: "통합 검색 · 커맨드 메뉴 열기", keys: ["⌘K", "/"] },
+            { label: "관측 요약(홈) 섹션 이동", keys: ["1"] },
+            { label: "실시간 시그널 섹션 이동", keys: ["2"] },
+            { label: "인물 X 피드 섹션 이동", keys: ["3"] },
+            { label: "프론티어 지능 · 랩 스코어보드 이동", keys: ["4"] },
+            { label: "거시 · 미래 · 직군 노출 진단 이동", keys: ["5"] },
+            { label: "전체보기 · 도구 보관함 이동", keys: ["6"] },
+            { label: "실시간 관측 피드 강제 동기화", keys: ["R"] },
+            { label: "키보드 단축키 안내 열기", keys: ["?"] },
+            { label: "열린 검색·모달 닫기", keys: ["ESC"] },
+          ].map((row) => (
+            <div
+              key={row.label}
+              className="py-2.5 flex items-center justify-between gap-3"
+            >
+              <span className="text-base-content/85">{row.label}</span>
+              <span className="flex items-center gap-1 shrink-0">
+                {row.keys.map((k) => (
+                  <Kbd key={k} keys={[k]} />
+                ))}
+              </span>
+            </div>
+          ))}
+        </div>
+      ),
+    });
+  }, [openModal]);
+
+  useEffect(() => {
+    const handleGlobalShortcuts = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || typeof document === "undefined") {
+        return;
+      }
+      const active = document.activeElement as HTMLElement | null;
+      const tag = active?.tagName;
+      const isEditable =
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        Boolean(active?.isContentEditable);
+      if (
+        isEditable ||
+        document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]')
+      ) {
+        return;
+      }
+
+      const keyMap: Record<string, HorizonSectionId> = {
+        "1": "overview",
+        "2": "signals",
+        "3": "x-feed",
+        "4": "models",
+        "5": "macro",
+        "6": "more",
+      };
+      const targetSec = keyMap[e.key];
+      if (targetSec) {
+        e.preventDefault();
+        handleSelectSection(targetSec);
+        return;
+      }
+
+      if (e.key.toLowerCase() === "r") {
+        e.preventDefault();
+        void fetchLiveIntel(true, false);
+        return;
+      }
+
+      if (e.key === "?" || (e.key === "/" && e.shiftKey)) {
+        e.preventDefault();
+        handleOpenShortcutsModal();
+      }
+    };
+
+    window.addEventListener("keydown", handleGlobalShortcuts);
+    return () => window.removeEventListener("keydown", handleGlobalShortcuts);
+  }, [handleSelectSection, fetchLiveIntel, handleOpenShortcutsModal]);
 
   const commandItems: CommandMenuItem[] = useMemo(() => {
     const baseCommands: CommandMenuItem[] = [
@@ -708,18 +838,18 @@ export function EventHorizonWorkspace({
       },
       {
         id: "nav-models",
-        title: "프론티어 지능 · Pareto 효율 차트 열기",
+        title: "프론티어 지능 · 7대 AI 랩 스코어보드 열기",
         category: "화면 이동",
         icon: <IconLayers className="w-4 h-4" />,
-        keywords: ["models", "metr", "arc", "pareto", "openrouter", "모델", "벤치마크"],
+        keywords: ["models", "metr", "arc", "pareto", "openrouter", "lab", "모델", "벤치마크", "스코어보드"],
         onSelect: () => handleSelectSection("models"),
       },
       {
         id: "nav-macro",
-        title: "거시경제 · 미래 마일스톤 · 학습 컴퓨트 계산기 열기",
+        title: "거시 · 학습 전력 계산기 · 직군별 AI 노출 진단기 열기",
         category: "화면 이동",
         icon: <IconChart className="w-4 h-4" />,
-        keywords: ["macro", "ubi", "employment", "compute", "energy", "flops", "거시", "고용", "전력", "계산기"],
+        keywords: ["macro", "ubi", "employment", "compute", "energy", "career", "role", "거시", "고용", "전력", "계산기", "직군", "직업"],
         onSelect: () => handleSelectSection("macro"),
       },
       {
@@ -748,13 +878,21 @@ export function EventHorizonWorkspace({
       },
       {
         id: "action-sync",
-        title: "지금 실시간 피드 강제 동기화",
+        title: "지금 실시간 피드 강제 동기화 (R)",
         category: "자동화 및 앱",
         icon: <IconArrowPath className="w-4 h-4" />,
         keywords: ["refresh", "sync", "동기화", "새로고침"],
         onSelect: () => {
           void fetchLiveIntel(true, false);
         },
+      },
+      {
+        id: "action-shortcuts",
+        title: "키보드 단축키 안내 (?)…",
+        category: "자동화 및 앱",
+        icon: <IconSliders className="w-4 h-4" />,
+        keywords: ["keyboard", "shortcut", "단축키", "도움말"],
+        onSelect: () => handleOpenShortcutsModal(),
       },
       {
         id: "action-pwa-install",
@@ -781,7 +919,7 @@ export function EventHorizonWorkspace({
       .map((item) => ({
         id: `search-signal-${item.id}`,
         title: item.titleKo || item.titleOriginal,
-        subtitle: `${item.sourceName} · ${item.signalGrade} · 원문 열기`,
+        subtitle: `${item.sourceName} · ${item.signalGrade} · 시그널 필터링`,
         category: "실시간 시그널",
         icon: <IconExternalLink className="w-4 h-4" />,
         keywords: [
@@ -792,11 +930,12 @@ export function EventHorizonWorkspace({
         ],
         searchOnly: true,
         onSelect: () => {
-          if (typeof window !== "undefined" && item.url.startsWith("http")) {
-            window.open(item.url, "_blank", "noopener,noreferrer");
-          } else {
-            handleSelectSection("signals");
-          }
+          setSectionSearchSeed({
+            section: "signals",
+            query: item.titleKo || item.titleOriginal,
+            nonce: Date.now(),
+          });
+          handleSelectSection("signals");
         },
       }));
 
@@ -810,8 +949,33 @@ export function EventHorizonWorkspace({
         icon: <IconLayers className="w-4 h-4" />,
         keywords: [m.provider, m.modality, m.id, m.isOpenWeight ? "open-weight" : "proprietary"],
         searchOnly: true,
-        onSelect: () => handleSelectSection("models"),
+        onSelect: () => {
+          setSectionSearchSeed({
+            section: "models",
+            query: m.name,
+            nonce: Date.now(),
+          });
+          handleSelectSection("models");
+        },
       }));
+
+    const labSearchItems: CommandMenuItem[] = LAB_SCOREBOARD.map((lab) => ({
+      id: `search-lab-${lab.id}`,
+      title: `${lab.labName} (${lab.openness})`,
+      subtitle: `${lab.flagshipFocus} · ${lab.safetyFramework}`,
+      category: "AI 연구 랩 스코어보드",
+      icon: <IconLayers className="w-4 h-4" />,
+      keywords: [lab.providerKey, lab.flagshipFocus, lab.safetyFramework, lab.strengthSummary],
+      searchOnly: true,
+      onSelect: () => {
+        setSectionSearchSeed({
+          section: "models",
+          query: lab.providerKey,
+          nonce: Date.now(),
+        });
+        handleSelectSection("models");
+      },
+    }));
 
     const influencerSearchItems: CommandMenuItem[] = INFLUENCER_ACCOUNTS.map(
       (acc) => ({
@@ -828,7 +992,14 @@ export function EventHorizonWorkspace({
           `${acc.tier}등급`,
         ],
         searchOnly: true,
-        onSelect: () => handleSelectSection("x-feed"),
+        onSelect: () => {
+          setSectionSearchSeed({
+            section: "x-feed",
+            query: acc.displayName,
+            nonce: Date.now(),
+          });
+          handleSelectSection("x-feed");
+        },
       })
     );
 
@@ -847,6 +1018,7 @@ export function EventHorizonWorkspace({
 
     return [
       ...baseCommands,
+      ...labSearchItems,
       ...signalSearchItems,
       ...modelSearchItems,
       ...influencerSearchItems,
@@ -856,6 +1028,7 @@ export function EventHorizonWorkspace({
     handleSelectSection,
     openMoreTab,
     fetchLiveIntel,
+    handleOpenShortcutsModal,
     handleQuickInstallPwa,
     handleOpenAiModal,
     signals,
@@ -993,13 +1166,24 @@ export function EventHorizonWorkspace({
               resummarizingId={resummarizingId}
               newSignalIds={newSignalIds}
               onMarkAllSeen={handleMarkAllSignalsSeen}
+              initialSearchQuery={
+                sectionSearchSeed?.section === "signals"
+                  ? sectionSearchSeed.query
+                  : undefined
+              }
             />
           </SectionBoundary>
         )}
 
         {activeSection === "x-feed" && (
           <SectionBoundary title="인물 X 피드">
-            <PersonalXFeedSection />
+            <PersonalXFeedSection
+              initialSearchQuery={
+                sectionSearchSeed?.section === "x-feed"
+                  ? sectionSearchSeed.query
+                  : undefined
+              }
+            />
           </SectionBoundary>
         )}
 
@@ -1008,6 +1192,11 @@ export function EventHorizonWorkspace({
             <FrontierModelsSection
               liveModels={liveModels}
               isLoading={isLoadingIntel}
+              initialModelQuery={
+                sectionSearchSeed?.section === "models"
+                  ? sectionSearchSeed.query
+                  : undefined
+              }
             />
           </SectionBoundary>
         )}
@@ -1031,6 +1220,7 @@ export function EventHorizonWorkspace({
               isStandalonePwa={pwaState.isStandalone}
               onNavigateSection={(sec) => handleSelectSection(sec)}
               onOpenAiModal={handleOpenAiModal}
+              onOpenShortcutsModal={handleOpenShortcutsModal}
               onInstallPwa={() => void handleQuickInstallPwa()}
               onForceRefresh={() => void fetchLiveIntel(true, false)}
             />
