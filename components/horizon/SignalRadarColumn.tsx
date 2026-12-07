@@ -100,6 +100,7 @@ export function SignalRadarColumn({
   const [showSourceMatrix, setShowSourceMatrix] = useState<boolean>(false);
   const [showCaseArchives, setShowCaseArchives] = useState<boolean>(false);
   const [showWatchlistEditor, setShowWatchlistEditor] = useState<boolean>(false);
+  const [digestExpanded, setDigestExpanded] = useState<boolean>(false);
   const [watchlistInput, setWatchlistInput] = useState<string>("");
   const [watchlistKeywords, setWatchlistKeywords] = useState<string[]>(DEFAULT_WATCHLIST_KEYWORDS);
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
@@ -136,10 +137,20 @@ export function SignalRadarColumn({
   };
 
   const handleRemoveWatchlistKeyword = (kw: string) => {
+    const prev = [...watchlistKeywords];
     const next = watchlistKeywords.filter((k) => k !== kw);
     setWatchlistKeywords(next);
     writeWatchlistKeywords(next);
     triggerHaptic("selection");
+    showToast({
+      title: `'${kw}' 관심 키워드 삭제됨`,
+      variant: "info",
+      undoLabel: "실행 취소",
+      onUndo: () => {
+        setWatchlistKeywords(prev);
+        writeWatchlistKeywords(prev);
+      },
+    });
   };
 
   const toggleBookmark = (item: LiveSignalItem) => {
@@ -256,11 +267,11 @@ export function SignalRadarColumn({
       aria-labelledby={
         compactPreview ? "signals-preview-heading" : "signals-full-heading"
       }
-      className="space-y-6"
+      className="space-y-4 sm:space-y-6"
     >
       {/* Section Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div className="space-y-1">
+      <div className="flex items-center sm:items-end justify-between gap-2 sm:gap-3">
+        <div className="space-y-1 min-w-0">
           <h2
             id={
               compactPreview ? "signals-preview-heading" : "signals-full-heading"
@@ -270,7 +281,7 @@ export function SignalRadarColumn({
             실시간 검증 시그널
           </h2>
           <p
-            className="text-sm"
+            className="hidden sm:block text-sm"
             style={{ color: "var(--label-secondary)" }}
           >
             OpenAI, Anthropic, Google DeepMind, Mistral AI, METR, Hugging Face, arXiv, GitHub OSS 원문을 자동 수집해 한국어로 요약합니다.
@@ -299,47 +310,71 @@ export function SignalRadarColumn({
               isLoading={isLoading}
               onClick={() => onRefreshLive()}
             >
-              최신 동기화
+              <span className="hidden sm:inline">최신 동기화</span>
+              <span className="sm:hidden">동기화</span>
             </Button>
           )}
         </div>
       </div>
 
-      {/* Daily 1-Minute Intelligence Digest */}
+      {/* Daily 1-Minute Intelligence Digest (Compact on Mobile so Live Signals Appear Above Fold) */}
       {dailyDigestKo && (
-        <div className="px-5 sm:px-6 py-4 rounded-3xl material-regular border border-base-content/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <span className="text-[11px] font-bold text-primary tracking-tight">
-              오늘의 통합 AI 브리핑
-            </span>
-            <p className="text-xs sm:text-sm leading-relaxed text-base-content">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 rounded-3xl material-regular border border-base-content/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-primary tracking-tight">
+                오늘의 통합 AI 브리핑
+              </span>
+              <button
+                type="button"
+                aria-expanded={digestExpanded}
+                onClick={() => {
+                  triggerHaptic("light");
+                  setDigestExpanded((prev) => !prev);
+                }}
+                className="sm:hidden min-h-11 -my-3 px-2 text-[11px] font-semibold text-base-content/65 hover:text-base-content pst-press"
+              >
+                {digestExpanded ? "접기" : "더 보기"}
+              </button>
+            </div>
+            <p
+              className={`text-xs sm:text-sm leading-relaxed text-base-content ${
+                digestExpanded ? "" : "line-clamp-2 sm:line-clamp-none"
+              }`}
+            >
               {dailyDigestKo}
             </p>
           </div>
           {onGenerateDigest && (
-            <Button
-              variant="soft"
-              size="xs"
-              leadingIcon={<IconSparkles className="w-3.5 h-3.5" />}
-              isLoading={isGeneratingDigest}
-              loadingLabel="브리핑 요약 중…"
-              onClick={() => onGenerateDigest()}
-              className="shrink-0 self-start sm:self-center"
+            <div
+              className={
+                digestExpanded ? "block shrink-0" : "hidden sm:block shrink-0"
+              }
             >
-              온디바이스 종합 요약
-            </Button>
+              <Button
+                variant="soft"
+                size="xs"
+                leadingIcon={<IconSparkles className="w-3.5 h-3.5" />}
+                isLoading={isGeneratingDigest}
+                loadingLabel="브리핑 요약 중…"
+                onClick={() => onGenerateDigest()}
+                className="self-start sm:self-center"
+              >
+                온디바이스 종합 요약
+              </Button>
+            </div>
           )}
         </div>
       )}
 
       {/* Filter Bar (Full Signals View Only) */}
       {!compactPreview && (
-        <div className="p-5 rounded-3xl material-regular space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="p-4 sm:p-5 rounded-3xl material-regular space-y-3 sm:space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div
               role="group"
               aria-label="시그널 출처 분류"
-              className="flex flex-wrap items-center gap-1.5"
+              className="flex flex-nowrap overflow-x-auto sm:flex-wrap items-center gap-1.5 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
               {(
                 [
@@ -367,7 +402,7 @@ export function SignalRadarColumn({
                       triggerHaptic("selection");
                       setCategory(tab.id);
                     }}
-                    className={`min-h-11 px-3.5 rounded-2xl text-xs font-semibold transition-colors pst-press ${
+                    className={`min-h-11 px-3.5 rounded-2xl text-xs font-semibold transition-colors shrink-0 whitespace-nowrap pst-press ${
                       active
                         ? "bg-primary text-primary-content"
                         : "bg-base-100 text-base-content/75 hover:text-base-content border border-base-content/10"
@@ -385,7 +420,7 @@ export function SignalRadarColumn({
                     onMarkAllSeen();
                     if (category === "new") setCategory("all");
                   }}
-                  className="min-h-11 px-2.5 text-xs font-semibold text-base-content/65 hover:text-base-content transition-colors pst-press"
+                  className="min-h-11 px-2.5 text-xs font-semibold text-base-content/65 hover:text-base-content transition-colors shrink-0 whitespace-nowrap pst-press"
                 >
                   모두 읽음
                 </button>
@@ -473,7 +508,7 @@ export function SignalRadarColumn({
                     key={kw}
                     type="button"
                     onClick={() => handleRemoveWatchlistKeyword(kw)}
-                    className="min-h-9 px-3 rounded-xl text-xs font-semibold bg-base-200/75 border border-base-content/10 text-base-content hover:border-error/40 hover:text-error transition-colors pst-press inline-flex items-center gap-1.5"
+                    className="min-h-11 px-3 rounded-xl text-xs font-semibold bg-base-200/75 border border-base-content/10 text-base-content hover:border-error/40 hover:text-error transition-colors pst-press inline-flex items-center gap-1.5"
                     title="클릭하여 키워드 삭제"
                   >
                     <span>{kw}</span>

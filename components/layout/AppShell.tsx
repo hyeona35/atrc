@@ -23,6 +23,7 @@ import {
   IconLayers,
   IconLogoATRC,
   IconMoon,
+  IconSearch,
   IconSidebarLeft,
   IconSliders,
   IconSplitView,
@@ -357,7 +358,7 @@ export function AppShell({
                   }}
                   aria-label="요약보기 홈으로 이동"
                   title="요약보기 (홈)"
-                  className={`min-w-11 min-h-11 px-3 rounded-2xl inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors pst-press cursor-pointer ${
+                  className={`md:hidden min-w-11 min-h-11 px-3 rounded-2xl inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors pst-press cursor-pointer ${
                     isHomeActive
                       ? "border border-primary/40 bg-primary/10 text-primary"
                       : "border border-base-content/12 bg-base-100/70 hover:bg-base-100 text-base-content"
@@ -370,6 +371,23 @@ export function AppShell({
             </div>
 
             <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic("light");
+                  setIsCommandMenuOpen(true);
+                }}
+                aria-label="통합 검색 열기"
+                title="통합 검색 (⌘K)"
+                className="min-w-11 min-h-11 md:px-3 rounded-2xl inline-flex items-center justify-center gap-2 border border-base-content/12 bg-base-100/70 hover:bg-base-100 text-base-content/80 hover:text-base-content text-xs font-semibold transition-colors pst-press cursor-pointer"
+              >
+                <IconSearch className="w-4 h-4 shrink-0" />
+                <span className="hidden md:inline">검색</span>
+                <span className="hidden md:inline font-mono text-[10px] opacity-60">
+                  ⌘K
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => toggleTheme(theme !== "dark")}

@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import {
   activateWebGpuWorker,
+  probeLocalOllama,
   useOnDeviceAi,
 } from "@/lib/ai/onDeviceLlm";
 import {
@@ -35,6 +36,16 @@ export function OnDeviceAiModalBody({
   const aiStatus = useOnDeviceAi();
   const pwaState = usePwaInstall();
   const [pwaGuideMessage, setPwaGuideMessage] = useState<string | null>(null);
+  const [isProbingOllama, setIsProbingOllama] = useState<boolean>(false);
+
+  const handleProbeOllama = async () => {
+    setIsProbingOllama(true);
+    try {
+      await probeLocalOllama(true);
+    } finally {
+      setIsProbingOllama(false);
+    }
+  };
 
   const handleInstallClick = async () => {
     const outcome = await triggerPwaInstallPrompt();
@@ -204,13 +215,25 @@ export function OnDeviceAiModalBody({
             </span>
           </div>
 
-          <div className="px-4 py-3 flex items-center justify-between gap-3">
+          <div className="px-4 py-2 flex items-center justify-between gap-3">
             <span style={{ color: "var(--label-secondary)" }}>
               로컬 데스크톱 Ollama (11434)
             </span>
-            <span className="font-mono">
-              {aiStatus.ollamaModelName ?? "미연결"}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono">
+                {aiStatus.ollamaModelName ?? "미연결"}
+              </span>
+              {!aiStatus.ollamaModelName && (
+                <button
+                  type="button"
+                  onClick={() => void handleProbeOllama()}
+                  disabled={isProbingOllama}
+                  className="min-h-11 px-2.5 rounded-xl text-[11px] font-semibold text-primary hover:bg-primary/10 transition-colors pst-press cursor-pointer"
+                >
+                  {isProbingOllama ? "확인 중…" : "연결 확인"}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="px-4 py-3 flex items-center justify-between gap-3">

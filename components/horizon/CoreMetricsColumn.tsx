@@ -25,6 +25,7 @@ import {
 } from "@/lib/storage/atrcStore";
 import { IntelligenceVelocityChart } from "./IntelligenceVelocityChart";
 import { ModelParetoChart } from "./ModelParetoChart";
+import { ComputeEnergyCalculator } from "./ComputeEnergyCalculator";
 import {
   BenchmarkObservatoryChart,
   MacroIndicatorsChart,
@@ -252,7 +253,7 @@ export function FrontierModelsSection({
                       triggerHaptic("selection");
                       setWeightFilter(opt.id);
                     }}
-                    className={`min-h-9 px-2.5 rounded-xl text-[11px] font-semibold transition-colors pst-press ${
+                    className={`min-h-11 px-2.5 rounded-xl text-[11px] font-semibold transition-colors pst-press ${
                       weightFilter === opt.id
                         ? "bg-base-100 text-base-content shadow-xs"
                         : "text-base-content/65 hover:text-base-content"
@@ -288,7 +289,7 @@ export function FrontierModelsSection({
                           setInputMillion(preset.inM);
                           setOutputMillion(preset.outM);
                         }}
-                        className="min-h-9 px-2.5 rounded-xl text-[11px] font-semibold bg-base-200 hover:bg-base-300 text-base-content transition-colors pst-press"
+                        className="min-h-11 px-2.5 rounded-xl text-[11px] font-semibold bg-base-200 hover:bg-base-300 text-base-content transition-colors pst-press"
                       >
                         {preset.label}
                       </button>
@@ -502,7 +503,7 @@ export function FrontierModelsSection({
                   triggerHaptic("light");
                   setComparedIds([]);
                 }}
-                className="min-h-9 px-2.5 rounded-xl text-xs font-semibold text-base-content/70 hover:text-base-content pst-press"
+                className="min-h-11 px-2.5 rounded-xl text-xs font-semibold text-base-content/70 hover:text-base-content pst-press"
               >
                 비교 초기화
               </button>
@@ -821,6 +822,9 @@ export function MacroFutureSection() {
           주석: 거시 고용 및 임금 지표에는 금리 주기, 팬데믹 이후 채용 정상화, 산업별 자본재 편향 등 교란 요인이 함께 작용하므로 단일 지표만으로 즉각적인 의무 노동 소멸이나 보편적 기본소득(UBI) 전환을 단정하지 않습니다.
         </p>
       </div>
+
+      {/* 1.5. Interactive AI Training Compute & Datacenter Energy Scaling Calculator */}
+      <ComputeEnergyCalculator />
 
       {/* 2. Physical, Bio & Interface Milestones */}
       <div className="space-y-5">

@@ -17,10 +17,13 @@ import { triggerHaptic } from "@/lib/haptics";
 export interface CommandMenuItem {
   id: string;
   title: string;
+  subtitle?: string;
   category: string;
   icon: React.ReactNode;
   onSelect: () => void;
   keywords?: string[];
+  /** When true, only shown once user types a search query so initial menu stays crisp. */
+  searchOnly?: boolean;
 }
 
 export interface CommandMenuProps {
@@ -108,15 +111,18 @@ function CommandMenuDialog({
     ? [...customItems, themeItem]
     : [...defaultItems, themeItem];
 
-  const filtered = items.filter((item) => {
-    if (!query.trim()) return true;
-    const lower = query.toLowerCase();
-    return (
-      item.title.toLowerCase().includes(lower) ||
-      item.category.toLowerCase().includes(lower) ||
-      item.keywords?.some((k) => k.toLowerCase().includes(lower))
-    );
-  });
+  const trimmed = query.trim().toLowerCase();
+  const filtered = items
+    .filter((item) => {
+      if (!trimmed) return !item.searchOnly;
+      return (
+        item.title.toLowerCase().includes(trimmed) ||
+        (item.subtitle?.toLowerCase().includes(trimmed) ?? false) ||
+        item.category.toLowerCase().includes(trimmed) ||
+        item.keywords?.some((k) => k.toLowerCase().includes(trimmed))
+      );
+    })
+    .slice(0, trimmed ? 24 : 16);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
@@ -143,8 +149,8 @@ function CommandMenuDialog({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="커맨드 메뉴"
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[15vh] px-4 select-none"
+      aria-label="통합 검색 및 커맨드 메뉴"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[calc(8vh+var(--safe-top,0px))] sm:pt-[14vh] px-3 sm:px-4 select-none"
     >
       <div
         className="fixed inset-0 transition-opacity"
@@ -155,36 +161,41 @@ function CommandMenuDialog({
 
       <div
         onKeyDown={handleKeyDown}
-        className="relative w-full max-w-lg liquid-glass-elevated rounded-3xl shadow-2xl border border-base-content/15 overflow-hidden flex flex-col z-10"
+        className="relative w-full max-w-lg max-h-[calc(82dvh-var(--safe-top,0px)-var(--safe-bottom,0px))] liquid-glass-elevated rounded-3xl shadow-2xl border border-base-content/15 overflow-hidden flex flex-col z-10"
       >
         {/* Search Input Bar */}
         <div
-          className="flex items-center gap-3 px-4 py-3 border-b"
+          className="flex items-center gap-2.5 ps-4 pe-1.5 py-1.5 border-b shrink-0"
           style={{ borderColor: "var(--separator)" }}
         >
           <IconSearch className="w-5 h-5 text-base-content/50 shrink-0" />
           <input
             ref={inputRef}
             type="text"
+            inputMode="search"
             value={query}
             onChange={(e) => handleQueryChange(e.target.value)}
-            placeholder="명령어 입력 또는 섹션 검색… (ESC로 닫기)"
-            className="w-full bg-transparent border-0 outline-none p-0 text-sm font-semibold text-base-content placeholder:text-base-content/40 focus:ring-0"
+            placeholder="시그널 · 모델 · 인물 · 메뉴 통합 검색…"
+            className="w-full min-h-11 bg-transparent border-0 outline-none p-0 text-sm font-semibold text-base-content placeholder:text-base-content/40 focus:ring-0"
           />
           <button
             type="button"
             onClick={onClose}
-            className="btn btn-ghost btn-circle btn-xs rounded-xl pst-press text-base-content/60 hover:text-base-content"
+            aria-label="통합 검색 닫기"
+            className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl pst-press text-base-content/60 hover:text-base-content hover:bg-base-content/5 cursor-pointer shrink-0"
           >
             <IconXMark className="w-4 h-4" />
           </button>
         </div>
 
         {/* Command Menu Results List */}
-        <div className="max-h-80 overflow-y-auto p-2 space-y-1">
+        <div
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2 space-y-1"
+          style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-y" }}
+        >
           {filtered.length === 0 ? (
             <div className="py-8 text-center text-xs font-medium text-base-content/50">
-              검색된 명령어나 섹션이 없습니다
+              일치하는 시그널, 모델, 인물 또는 명령이 없습니다
             </div>
           ) : (
             filtered.map((item, idx) => {
@@ -199,7 +210,7 @@ function CommandMenuDialog({
                     onClose();
                   }}
                   onMouseEnter={() => setSelectedIndex(idx)}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-2xl text-start text-xs font-semibold transition-all duration-150 ${
+                  className={`w-full min-h-11 flex items-center justify-between gap-2 px-3 py-2 rounded-2xl text-start text-xs font-semibold transition-all duration-150 cursor-pointer ${
                     isSelected
                       ? "bg-primary/14 text-accent-primary ring-1 ring-primary/30"
                       : "text-base-content hover:bg-base-content/6"
@@ -207,7 +218,16 @@ function CommandMenuDialog({
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     <span className="shrink-0">{item.icon}</span>
-                    <span className="truncate">{item.title}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate">{item.title}</span>
+                      {item.subtitle && (
+                        <span
+                          className="block truncate text-[11px] font-normal opacity-65"
+                        >
+                          {item.subtitle}
+                        </span>
+                      )}
+                    </span>
                   </span>
                   <span className="text-[11px] font-normal opacity-60 shrink-0 ps-2">
                     {item.category}
@@ -219,10 +239,10 @@ function CommandMenuDialog({
         </div>
 
         <div
-          className="px-4 py-2 border-t flex items-center justify-between text-[11px] font-medium opacity-60"
+          className="px-4 py-2 border-t flex items-center justify-between text-[11px] font-medium opacity-60 shrink-0"
           style={{ borderColor: "var(--separator)" }}
         >
-          <span>↑↓ 탐색 · Enter 선택</span>
+          <span>{trimmed ? `${filtered.length}건 검색됨` : "시그널·모델·인물 이름으로도 검색 가능"}</span>
           <span>ESC 닫기</span>
         </div>
       </div>

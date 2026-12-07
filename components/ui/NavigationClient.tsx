@@ -243,7 +243,7 @@ export function Sidebar({
               }}
               title={`${brandLabel} 홈으로 이동`}
               aria-label={`${brandLabel} 홈으로 이동`}
-              className="flex items-center gap-2.5 min-w-0 ps-1 cursor-pointer pst-press rounded-xl hover:opacity-90 transition-opacity focus-visible:outline-2 focus-visible:outline-primary"
+              className="min-h-11 flex items-center gap-2.5 min-w-0 ps-1 cursor-pointer pst-press rounded-xl hover:opacity-90 transition-opacity focus-visible:outline-2 focus-visible:outline-primary"
             >
               <IconLogoATRC className="w-7 h-7 shrink-0 rounded-xl shadow-xs" />
               <span className="text-sm font-extrabold tracking-tight text-base-content truncate">

@@ -195,6 +195,15 @@ export function removeSavedSignalById(id: string): void {
   emitStoreChange();
 }
 
+export function restoreSavedSignal(snapshot: SavedSignalSnapshot): void {
+  const existing = readSavedSignals().filter((s) => s.id !== snapshot.id);
+  const next = [snapshot, ...existing].slice(0, 120);
+  const legacy = Array.from(new Set([snapshot.id, ...readSavedSignalIds()])).slice(0, 120);
+  writeJson(KEYS.savedSignals, next);
+  writeJson(LEGACY_BOOKMARKS_KEY, legacy);
+  emitStoreChange();
+}
+
 /** Backfill snapshots if user had legacy IDs before v1 snapshot store existed */
 export function syncLegacySignalSnapshots(liveSignals: LiveSignalItem[]): void {
   if (!isBrowser() || liveSignals.length === 0) return;
@@ -270,6 +279,12 @@ export function removeSavedSocialById(id: string): void {
   emitStoreChange();
 }
 
+export function restoreSavedSocialPost(snapshot: SavedSocialSnapshot): void {
+  const existing = readSavedSocialPosts().filter((p) => p.id !== snapshot.id);
+  writeJson(KEYS.savedSocial, [snapshot, ...existing].slice(0, 120));
+  emitStoreChange();
+}
+
 // ---------- Saved Frontier Models ----------
 
 export function readSavedModels(): SavedModelSnapshot[] {
@@ -317,6 +332,12 @@ export function removeSavedModelById(id: string): void {
     KEYS.savedModels,
     readSavedModels().filter((m) => m.id !== id)
   );
+  emitStoreChange();
+}
+
+export function restoreSavedModel(snapshot: SavedModelSnapshot): void {
+  const existing = readSavedModels().filter((m) => m.id !== snapshot.id);
+  writeJson(KEYS.savedModels, [snapshot, ...existing].slice(0, 60));
   emitStoreChange();
 }
 
@@ -465,6 +486,14 @@ export function addCustomFeed(
 
 export function removeCustomFeed(id: string): CustomFeedSource[] {
   const next = readCustomFeeds().filter((f) => f.id !== id);
+  writeJson(KEYS.customFeeds, next);
+  emitStoreChange();
+  return next;
+}
+
+export function restoreCustomFeed(source: CustomFeedSource): CustomFeedSource[] {
+  const existing = readCustomFeeds().filter((f) => f.id !== source.id);
+  const next = [source, ...existing].slice(0, MAX_CUSTOM_FEEDS);
   writeJson(KEYS.customFeeds, next);
   emitStoreChange();
   return next;
