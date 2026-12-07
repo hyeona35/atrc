@@ -25,7 +25,9 @@ import {
 } from "@/lib/storage/atrcStore";
 import { IntelligenceVelocityChart } from "./IntelligenceVelocityChart";
 import { ModelParetoChart } from "./ModelParetoChart";
+import { LabScoreboardSection } from "./LabScoreboardSection";
 import { ComputeEnergyCalculator } from "./ComputeEnergyCalculator";
+import { RoleExposureSimulator } from "./RoleExposureSimulator";
 import {
   BenchmarkObservatoryChart,
   MacroIndicatorsChart,
@@ -66,16 +68,21 @@ export interface FrontierModelsSectionProps {
   isLoading: boolean;
   compactPreview?: boolean;
   onViewAllModels?: () => void;
+  initialModelQuery?: string;
 }
+
+type ModelSortMode = "latest" | "cheapest" | "context";
 
 export function FrontierModelsSection({
   liveModels,
   isLoading,
   compactPreview = false,
   onViewAllModels,
+  initialModelQuery,
 }: FrontierModelsSectionProps) {
   const [providerFilter, setProviderFilter] = useState<string>("전체");
   const [weightFilter, setWeightFilter] = useState<"all" | "open" | "closed">("all");
+  const [sortBy, setSortBy] = useState<ModelSortMode>("latest");
   const [modelSearch, setModelSearch] = useState<string>("");
   const [showCostEstimator, setShowCostEstimator] = useState<boolean>(false);
   const [inputMillion, setInputMillion] = useState<number>(25);
@@ -83,6 +90,16 @@ export function FrontierModelsSection({
   const [comparedIds, setComparedIds] = useState<string[]>([]);
   const [savedModelIds, setSavedModelIds] = useState<string[]>([]);
   const { showToast } = useToast();
+
+  useEffect(() => {
+    if (!initialModelQuery || compactPreview) return;
+    const t = window.setTimeout(() => {
+      setProviderFilter("전체");
+      setWeightFilter("all");
+      setModelSearch(initialModelQuery);
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [initialModelQuery, compactPreview]);
 
   useEffect(() => {
     const syncSaved = () =>
@@ -130,20 +147,34 @@ export function FrontierModelsSection({
   const displayedModels = useMemo(() => {
     if (compactPreview) return liveModels.slice(0, 5);
     const q = modelSearch.trim().toLowerCase();
-    return liveModels
-      .filter((m) => {
-        if (providerFilter !== "전체" && m.provider !== providerFilter) return false;
-        if (weightFilter === "open" && !m.isOpenWeight) return false;
-        if (weightFilter === "closed" && m.isOpenWeight) return false;
-        if (!q) return true;
-        return (
-          m.name.toLowerCase().includes(q) ||
-          m.provider.toLowerCase().includes(q) ||
-          m.id.toLowerCase().includes(q)
-        );
-      })
-      .slice(0, 20);
-  }, [compactPreview, liveModels, providerFilter, weightFilter, modelSearch]);
+    const filtered = liveModels.filter((m) => {
+      if (providerFilter !== "전체" && m.provider !== providerFilter) return false;
+      if (weightFilter === "open" && !m.isOpenWeight) return false;
+      if (weightFilter === "closed" && m.isOpenWeight) return false;
+      if (!q) return true;
+      return (
+        m.name.toLowerCase().includes(q) ||
+        m.provider.toLowerCase().includes(q) ||
+        m.id.toLowerCase().includes(q)
+      );
+    });
+
+    if (sortBy === "cheapest") {
+      filtered.sort((a, b) => {
+        const calc = (m: LiveFrontierModel) => {
+          const pIn = parseUsdPrice(m.promptPricePerMillion);
+          const pOut = parseUsdPrice(m.completionPricePerMillion);
+          if (pIn === null && pOut === null) return Number.POSITIVE_INFINITY;
+          return ((pIn ?? 0) * 3 + (pOut ?? pIn ?? 0)) / 4;
+        };
+        return calc(a) - calc(b);
+      });
+    } else if (sortBy === "context") {
+      filtered.sort((a, b) => b.contextLength - a.contextLength);
+    }
+
+    return filtered.slice(0, 24);
+  }, [compactPreview, liveModels, providerFilter, weightFilter, modelSearch, sortBy]);
 
   return (
     <section
@@ -265,13 +296,51 @@ export function FrontierModelsSection({
               </div>
             </div>
 
-            <TextField
-              label="모델 검색"
-              value={modelSearch}
-              onChange={setModelSearch}
-              inputMode="search"
-              placeholder="모델명 또는 ID로 필터링 (예: Claude, GPT, DeepSeek)"
-            />
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div className="flex-1">
+                <TextField
+                  label="모델 검색"
+                  value={modelSearch}
+                  onChange={setModelSearch}
+                  inputMode="search"
+                  placeholder="모델명 또는 ID로 필터링 (예: Claude, GPT, DeepSeek)"
+                />
+              </div>
+
+              <div
+                role="group"
+                aria-label="모델 정렬 기준"
+                className="flex items-center gap-4 border-b border-base-content/10 text-xs shrink-0 self-start sm:self-auto"
+              >
+                {(
+                  [
+                    { id: "latest" as const, label: "최신순" },
+                    { id: "cheapest" as const, label: "저렴한순" },
+                    { id: "context" as const, label: "긴 컨텍스트순" },
+                  ]
+                ).map((s) => {
+                  const active = sortBy === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        triggerHaptic("selection");
+                        setSortBy(s.id);
+                      }}
+                      className={`min-h-11 -mb-px pb-1 border-b-2 font-semibold whitespace-nowrap transition-colors pst-press cursor-pointer ${
+                        active
+                          ? "border-primary text-base-content"
+                          : "border-transparent text-base-content/60 hover:text-base-content"
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             {showCostEstimator && (
               <div className="pt-4 border-t border-base-content/10 space-y-4">
@@ -313,7 +382,7 @@ export function FrontierModelsSection({
                       step={1}
                       value={inputMillion}
                       onChange={(e) => setInputMillion(Number.parseInt(e.target.value, 10))}
-                      className="range range-xs range-primary w-full"
+                      className="w-full h-11 min-h-11 accent-primary cursor-pointer"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -331,7 +400,7 @@ export function FrontierModelsSection({
                       step={1}
                       value={outputMillion}
                       onChange={(e) => setOutputMillion(Number.parseInt(e.target.value, 10))}
-                      className="range range-xs range-secondary w-full"
+                      className="w-full h-11 min-h-11 accent-secondary cursor-pointer"
                     />
                   </div>
                 </div>
@@ -537,7 +606,7 @@ export function FrontierModelsSection({
                       <button
                         type="button"
                         onClick={() => toggleCompareModel(m.id)}
-                        className="text-[11px] opacity-65 hover:opacity-100"
+                        className="min-h-11 px-2 -my-2 text-[11px] font-semibold opacity-70 hover:opacity-100 pst-press cursor-pointer"
                         aria-label={`${m.name} 비교 해제`}
                       >
                         해제
@@ -575,6 +644,20 @@ export function FrontierModelsSection({
             liveModels={liveModels}
             comparedIds={comparedIds}
             onToggleCompare={toggleCompareModel}
+          />
+        )}
+
+        {/* Open-Weight Gap & 7-Lab Capability / Governance Scoreboard */}
+        {!compactPreview && (
+          <LabScoreboardSection
+            liveModels={liveModels}
+            activeProvider={providerFilter}
+            onSelectProvider={(prov) => {
+              setProviderFilter((prev) => (prev === prov ? "전체" : prov));
+              document
+                .getElementById("models-full-heading")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
           />
         )}
       </div>
@@ -825,6 +908,9 @@ export function MacroFutureSection() {
 
       {/* 1.5. Interactive AI Training Compute & Datacenter Energy Scaling Calculator */}
       <ComputeEnergyCalculator />
+
+      {/* 1.6. Interactive Occupational AI Automation Exposure & Career Transition Simulator */}
+      <RoleExposureSimulator />
 
       {/* 2. Physical, Bio & Interface Milestones */}
       <div className="space-y-5">

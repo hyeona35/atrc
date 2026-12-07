@@ -69,7 +69,13 @@ function getExternalOpenLabel(ch: XFeedSourceChannel): string {
   return "원문 열기";
 }
 
-export function PersonalXFeedSection() {
+export interface PersonalXFeedSectionProps {
+  initialSearchQuery?: string;
+}
+
+export function PersonalXFeedSection({
+  initialSearchQuery,
+}: PersonalXFeedSectionProps = {}) {
   const [nowMs, setNowMs] = useState<number>(BASELINE_ANCHOR_MS);
   const [tokenInput, setTokenInput] = useState<string>("");
   const [configured, setConfigured] = useState<boolean>(false);
@@ -107,6 +113,17 @@ export function PersonalXFeedSection() {
 
   const { openAlertDialog } = useModal();
   const { showToast } = useToast();
+
+  useEffect(() => {
+    if (!initialSearchQuery) return;
+    const t = window.setTimeout(() => {
+      setTierFilter("all");
+      setChannelFilter("all");
+      setSearchQuery(initialSearchQuery);
+      setShowMobileSearch(true);
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [initialSearchQuery]);
 
   useEffect(() => {
     const syncStore = () => {
@@ -1383,7 +1400,24 @@ export function PersonalXFeedSection() {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0 self-start sm:self-center">
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-start sm:self-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic("selection");
+                      setTierFilter("all");
+                      setChannelFilter("all");
+                      setSearchQuery(acc.displayName);
+                      setShowMobileSearch(true);
+                      if (typeof window !== "undefined") {
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }
+                    }}
+                    className="min-h-11 px-3 rounded-2xl text-xs font-semibold inline-flex items-center gap-1.5 border border-primary/35 text-primary hover:bg-primary/5 pst-press cursor-pointer"
+                  >
+                    <IconSearch className="w-3.5 h-3.5" />
+                    <span>피드 필터</span>
+                  </button>
                   {acc.blueskyHandle && (
                     <a
                       href={`https://bsky.app/profile/${acc.blueskyHandle}`}

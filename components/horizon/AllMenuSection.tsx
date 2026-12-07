@@ -9,6 +9,7 @@ import {
   markSignalsAsSeen,
   parseAtrcBackupJson,
   readCustomFeeds,
+  readHistoryLedger,
   readMyForecast,
   readNotificationPrefs,
   readSavedModels,
@@ -29,8 +30,9 @@ import {
   type SavedModelSnapshot,
   type SavedSignalSnapshot,
   type SavedSocialSnapshot,
+  type TelemetryHistoryEntry,
 } from "@/lib/storage/atrcStore";
-import { Button, EmptyState, Switch, TextField } from "@/components/ui";
+import { Button, EmptyState, Kbd, Switch, TextField } from "@/components/ui";
 import {
   IconArrowPath,
   IconBellShield,
@@ -40,6 +42,7 @@ import {
   IconDownload,
   IconExternalLink,
   IconPlus,
+  IconSliders,
   IconSparkles,
   IconTrash,
   IconUploadCloud,
@@ -61,6 +64,7 @@ export interface AllMenuSectionProps {
   isStandalonePwa: boolean;
   onNavigateSection: (sectionId: "overview" | "signals" | "x-feed" | "models" | "macro") => void;
   onOpenAiModal: () => void;
+  onOpenShortcutsModal?: () => void;
   onInstallPwa: () => void;
   onForceRefresh: () => void;
 }
@@ -86,6 +90,7 @@ export function AllMenuSection({
   isStandalonePwa,
   onNavigateSection,
   onOpenAiModal,
+  onOpenShortcutsModal,
   onInstallPwa,
   onForceRefresh,
 }: AllMenuSectionProps) {
@@ -94,6 +99,7 @@ export function AllMenuSection({
   const [savedSocial, setSavedSocial] = useState<SavedSocialSnapshot[]>([]);
   const [savedModels, setSavedModels] = useState<SavedModelSnapshot[]>([]);
   const [customFeeds, setCustomFeeds] = useState<CustomFeedSource[]>([]);
+  const [historyLedger, setHistoryLedger] = useState<TelemetryHistoryEntry[]>([]);
   const [myForecast, setMyForecast] = useState<MyForecastState>({});
   const [watchlistKeywords, setWatchlistKeywords] = useState<string[]>([]);
   const [watchlistInput, setWatchlistInput] = useState<string>("");
@@ -112,6 +118,7 @@ export function AllMenuSection({
       setSavedSocial(readSavedSocialPosts());
       setSavedModels(readSavedModels());
       setCustomFeeds(readCustomFeeds());
+      setHistoryLedger(readHistoryLedger());
       setMyForecast(readMyForecast());
       setWatchlistKeywords(readWatchlistKeywords());
       setNotifEnabled(readNotificationPrefs().enabled);
@@ -142,6 +149,7 @@ export function AllMenuSection({
         savedSignals,
         savedSocial,
         dailyDigestKo,
+        historyLedger,
       }),
     [
       signals,
@@ -151,6 +159,7 @@ export function AllMenuSection({
       savedSignals,
       savedSocial,
       dailyDigestKo,
+      historyLedger,
     ]
   );
 
@@ -995,7 +1004,7 @@ export function AllMenuSection({
                 className="text-xs leading-relaxed"
                 style={{ color: "var(--label-secondary)" }}
               >
-                별도 로그인 없이 저장함({totalSavedCount}건), 커스텀 피드({customFeeds.length}건), 관심 키워드({watchlistKeywords.length}개), 내 예측 기록을 JSON 파일로 내보내 다른 기기나 브라우저에서 그대로 복원할 수 있습니다.
+                별도 로그인 없이 저장함({totalSavedCount}건), 커스텀 피드({customFeeds.length}건), 관심 키워드({watchlistKeywords.length}개), 관측 이력({historyLedger.length}건) 및 내 예측 기록을 JSON 파일로 내보내 다른 기기나 브라우저에서 그대로 복원할 수 있습니다.
               </p>
             </div>
 
@@ -1061,6 +1070,33 @@ export function AllMenuSection({
                   </div>
                 </div>
               </button>
+
+              {onOpenShortcutsModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic("light");
+                    onOpenShortcutsModal();
+                  }}
+                  className="w-full min-h-14 py-3 flex items-center justify-between gap-3 text-start hover:bg-base-content/[0.025] transition-colors"
+                >
+                  <div className="flex items-center gap-3">
+                    <IconSliders className="w-4 h-4 text-base-content/80 shrink-0" />
+                    <div>
+                      <p className="text-sm font-semibold text-base-content">
+                        키보드 단축키 안내…
+                      </p>
+                      <p
+                        className="text-xs"
+                        style={{ color: "var(--label-secondary)" }}
+                      >
+                        통합 검색(/), 섹션 전환(1~6), 실시간 동기화(R) 안내
+                      </p>
+                    </div>
+                  </div>
+                  <Kbd keys={["?"]} className="shrink-0" />
+                </button>
+              )}
 
               <button
                 type="button"

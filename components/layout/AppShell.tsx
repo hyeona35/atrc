@@ -249,12 +249,39 @@ export function AppShell({
     dynamicMeta.content = themeHex;
   }, [theme]);
 
-  // Power-user global shortcut (⌘K / Ctrl+K) for Command Menu per Requirement 31
+  // Power-user global shortcut (⌘K / Ctrl+K or `/`) for Command Menu
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setIsCommandMenuOpen((prev) => !prev);
+        triggerHaptic("selection");
+        return;
+      }
+
+      if (
+        e.key === "/" &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        typeof document !== "undefined"
+      ) {
+        const active = document.activeElement as HTMLElement | null;
+        const tag = active?.tagName;
+        const isEditable =
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          Boolean(active?.isContentEditable);
+        if (
+          isEditable ||
+          document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]')
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setIsCommandMenuOpen(true);
         triggerHaptic("selection");
       }
     };
