@@ -35,6 +35,8 @@ export interface SavedSignalSnapshot {
   url: string;
   publishedIso: string;
   savedAtIso: string;
+  userNote?: string;
+  userTags?: string[];
 }
 
 export interface SavedSocialSnapshot {
@@ -47,6 +49,8 @@ export interface SavedSocialSnapshot {
   url: string;
   createdAtIso: string;
   savedAtIso: string;
+  userNote?: string;
+  userTags?: string[];
 }
 
 export interface SavedModelSnapshot {
@@ -58,6 +62,8 @@ export interface SavedModelSnapshot {
   completionPricePerMillion: string;
   isOpenWeight?: boolean;
   savedAtIso: string;
+  userNote?: string;
+  userTags?: string[];
 }
 
 export type CustomFeedKind = "bluesky" | "rss" | "x";
@@ -355,6 +361,62 @@ export function removeSavedModelById(id: string): void {
 export function restoreSavedModel(snapshot: SavedModelSnapshot): void {
   const existing = readSavedModels().filter((m) => m.id !== snapshot.id);
   writeJson(KEYS.savedModels, [snapshot, ...existing].slice(0, 60));
+  emitStoreChange();
+}
+
+export function sanitizeUserTags(tags?: string[]): string[] {
+  if (!Array.isArray(tags)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tags) {
+    if (typeof raw !== "string") continue;
+    const clean = raw.replace(/^#/, "").trim().slice(0, 20);
+    if (clean.length < 1) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
+export function updateSavedItemAnnotation(
+  kind: "signal" | "social" | "model",
+  id: string,
+  patch: { userNote?: string; userTags?: string[] }
+): void {
+  const cleanNote =
+    typeof patch.userNote === "string"
+      ? patch.userNote.trim().slice(0, 280)
+      : undefined;
+  const cleanTags =
+    patch.userTags !== undefined ? sanitizeUserTags(patch.userTags) : undefined;
+
+  const applyPatch = <T extends { id: string; userNote?: string; userTags?: string[] }>(
+    list: T[]
+  ): T[] =>
+    list.map((item) => {
+      if (item.id !== id) return item;
+      const next: T = { ...item };
+      if (cleanNote !== undefined) {
+        if (cleanNote.length > 0) next.userNote = cleanNote;
+        else delete next.userNote;
+      }
+      if (cleanTags !== undefined) {
+        if (cleanTags.length > 0) next.userTags = cleanTags;
+        else delete next.userTags;
+      }
+      return next;
+    });
+
+  if (kind === "signal") {
+    writeJson(KEYS.savedSignals, applyPatch(readSavedSignals()));
+  } else if (kind === "social") {
+    writeJson(KEYS.savedSocial, applyPatch(readSavedSocialPosts()));
+  } else {
+    writeJson(KEYS.savedModels, applyPatch(readSavedModels()));
+  }
   emitStoreChange();
 }
 
@@ -994,12 +1056,16 @@ export function generateMorningBriefingMarkdown(params: {
       `## 내 저장함 발췌 (시그널 ${params.savedSignals.length}건 · 소셜 ${params.savedSocial.length}건)`
     );
     for (const s of params.savedSignals.slice(0, 3)) {
-      lines.push(`- [${s.sourceName}] ${s.titleKo} (${s.url})`);
+      const tagStr = s.userTags?.length ? ` ${s.userTags.map((t) => `#${t}`).join(" ")}` : "";
+      lines.push(`- [${s.sourceName}] ${s.titleKo}${tagStr} (${s.url})`);
+      if (s.userNote) lines.push(`  - 메모: ${s.userNote}`);
     }
     for (const p of params.savedSocial.slice(0, 3)) {
+      const tagStr = p.userTags?.length ? ` ${p.userTags.map((t) => `#${t}`).join(" ")}` : "";
       lines.push(
-        `- [${p.authorName} · ${p.sourceLabel}] ${p.summaryKo.slice(0, 90)} (${p.url})`
+        `- [${p.authorName} · ${p.sourceLabel}] ${p.summaryKo.slice(0, 90)}${tagStr} (${p.url})`
       );
+      if (p.userNote) lines.push(`  - 메모: ${p.userNote}`);
     }
     lines.push("");
   }
