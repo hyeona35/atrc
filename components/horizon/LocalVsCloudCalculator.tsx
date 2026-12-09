@@ -18,7 +18,7 @@ interface HardwareProfile {
 const HARDWARE_PROFILES: HardwareProfile[] = [
   {
     id: "mac-studio",
-    shortLabel: "Mac Studio Ultra",
+    shortLabel: "Mac Studio",
     label: "Mac Studio Ultra (192GB · $6,500 · 140W)",
     specSummary: "통합 메모리 192GB · Q4 양자화 70B~235B MoE 로컬 상시 추론",
     capexUsd: 6_500,
@@ -27,7 +27,7 @@ const HARDWARE_PROFILES: HardwareProfile[] = [
   },
   {
     id: "workstation",
-    shortLabel: "워크스테이션 2×RTX 5090",
+    shortLabel: "2×RTX 5090",
     label: "워크스테이션 2×RTX 5090 ($7,800 · 1,100W)",
     specSummary: "VRAM 64GB · 고속 배치 추론 · 소규모 팀 코딩 에이전트 적합",
     capexUsd: 7_800,
@@ -36,7 +36,7 @@ const HARDWARE_PROFILES: HardwareProfile[] = [
   },
   {
     id: "h200-node",
-    shortLabel: "서버 노드 8×H200",
+    shortLabel: "8×H200",
     label: "서버 노드 8×H200 ($280,000 · 6,500W)",
     specSummary: "HBM3e 1.1TB · FP8 프론티어 오픈웨이트 전사 서빙 노드",
     capexUsd: 280_000,
@@ -147,12 +147,12 @@ export function LocalVsCloudCalculator() {
         </div>
       </div>
 
-      {/* Hardware Profile Selector (Underline Tabs) */}
+      {/* Hardware Profile Selector (Single-Row Underline Tabs) */}
       <div className="space-y-2">
         <div
           role="group"
           aria-label="로컬 하드웨어 프로필 선택"
-          className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-base-content/10 text-xs"
+          className="flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar border-b border-base-content/10 text-xs"
         >
           {HARDWARE_PROFILES.map((item) => {
             const active = item.id === profile.id;
@@ -165,13 +165,14 @@ export function LocalVsCloudCalculator() {
                   triggerHaptic("selection");
                   setProfileId(item.id);
                 }}
-                className={`min-h-11 -mb-px pb-1 border-b-2 font-semibold transition-colors pst-press cursor-pointer text-start ${
+                className={`min-h-11 -mb-px pb-1 border-b-2 font-semibold transition-colors pst-press cursor-pointer shrink-0 whitespace-nowrap ${
                   active
                     ? "border-primary text-base-content"
                     : "border-transparent text-base-content/60 hover:text-base-content"
                 }`}
               >
-                {item.label}
+                <span className="sm:hidden">{item.shortLabel}</span>
+                <span className="hidden sm:inline">{item.label}</span>
               </button>
             );
           })}
@@ -180,12 +181,15 @@ export function LocalVsCloudCalculator() {
           className="text-[11px]"
           style={{ color: "var(--label-secondary)" }}
         >
+          <span className="sm:hidden font-mono font-semibold text-base-content/80 me-1.5">
+            {formatUsd(profile.capexUsd)} · {profile.powerWatts}W
+          </span>
           {profile.specSummary}
         </p>
       </div>
 
-      {/* Workload Presets */}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* Workload Presets (2x2 compact grid on mobile, inline pills on desktop) */}
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
         {WORKLOAD_PRESETS.map((preset) => {
           const active =
             dailyTokensM === preset.dailyM &&
@@ -200,7 +204,7 @@ export function LocalVsCloudCalculator() {
                 setDailyTokensM(preset.dailyM);
                 setBlendedApiPriceUsd(preset.pricePerM);
               }}
-              className={`min-h-11 px-3.5 rounded-2xl text-xs font-semibold border transition-colors pst-press cursor-pointer ${
+              className={`min-h-11 px-3 sm:px-3.5 rounded-2xl text-xs font-semibold border transition-colors pst-press cursor-pointer text-center ${
                 active
                   ? "border-primary/50 text-primary bg-primary/8"
                   : "border-base-content/12 text-base-content/75 hover:text-base-content"
@@ -288,9 +292,9 @@ export function LocalVsCloudCalculator() {
         </div>
       </div>
 
-      {/* Editorial Hairline Result Matrix */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-base-content/10 border-y border-base-content/10">
-        <div className="py-4 pe-4 space-y-1">
+      {/* Editorial Hairline Result Matrix (Clean 2x2 on mobile, 4-col on lg) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-base-content/10">
+        <div className="py-4 pe-4 border-b lg:border-b-0 border-base-content/10 space-y-1">
           <p className="text-xs" style={{ color: "var(--label-secondary)" }}>
             월 클라우드 API 비용
           </p>
@@ -302,7 +306,7 @@ export function LocalVsCloudCalculator() {
           </p>
         </div>
 
-        <div className="py-4 ps-4 lg:px-4 space-y-1">
+        <div className="py-4 ps-4 lg:px-4 border-b lg:border-b-0 border-s border-base-content/10 space-y-1">
           <p className="text-xs" style={{ color: "var(--label-secondary)" }}>
             월 로컬 환산 비용 (24개월)
           </p>
@@ -317,7 +321,7 @@ export function LocalVsCloudCalculator() {
           </p>
         </div>
 
-        <div className="py-4 pe-4 lg:px-4 space-y-1">
+        <div className="py-4 pe-4 lg:px-4 lg:border-s border-base-content/10 space-y-1">
           <p className="text-xs" style={{ color: "var(--label-secondary)" }}>
             장비 CAPEX 손익분기
           </p>
@@ -332,7 +336,7 @@ export function LocalVsCloudCalculator() {
           </p>
         </div>
 
-        <div className="py-4 ps-4 space-y-1">
+        <div className="py-4 ps-4 border-s border-base-content/10 space-y-1">
           <p className="text-xs" style={{ color: "var(--label-secondary)" }}>
             12개월 누적 순절감액
           </p>
