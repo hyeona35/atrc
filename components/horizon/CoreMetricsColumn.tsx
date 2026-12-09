@@ -26,6 +26,7 @@ import {
 import { IntelligenceVelocityChart } from "./IntelligenceVelocityChart";
 import { ModelParetoChart } from "./ModelParetoChart";
 import { LabScoreboardSection } from "./LabScoreboardSection";
+import { LocalVsCloudCalculator } from "./LocalVsCloudCalculator";
 import { ComputeEnergyCalculator } from "./ComputeEnergyCalculator";
 import { RoleExposureSimulator } from "./RoleExposureSimulator";
 import {
@@ -660,6 +661,9 @@ export function FrontierModelsSection({
             }}
           />
         )}
+
+        {/* Local GPU vs Cloud API Break-Even (ROI) Calculator */}
+        {!compactPreview && <LocalVsCloudCalculator />}
       </div>
 
       {/* 2 & 3. Full Models View: Interactive 4-Axis AI Velocity Chart + Benchmark Observatory Graph */}

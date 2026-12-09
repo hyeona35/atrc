@@ -23,6 +23,7 @@ import {
   IconCheckCircle,
   IconChevronDown,
   IconClipboard,
+  IconDownload,
   IconExternalLink,
   IconLock,
   IconPlus,
@@ -44,6 +45,7 @@ import {
   type CustomFeedKind,
   type CustomFeedSource,
 } from "@/lib/storage/atrcStore";
+import { buildAtrcOpmlXml } from "@/lib/storage/opmlExport";
 
 type TierFilter = "all" | "S" | "A" | "B" | "C" | "D";
 type ChannelFilter = "all" | "x" | "bluesky" | "rss" | "custom";
@@ -583,6 +585,30 @@ export function PersonalXFeedSection({
     }
   };
 
+  const handleExportOpml = () => {
+    triggerHaptic("light");
+    const { xml, feedCount, curatedCount, customCount } =
+      buildAtrcOpmlXml(customFeeds);
+    const blob = new Blob([xml], { type: "text/x-opml+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `atrc-researchers-${dateStr}.opml`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+
+    showToast({
+      title: "OPML 2.0 구독 목록 내보내기 완료",
+      description: `총 ${feedCount}개 RSS 피드(기본 연구자 ${curatedCount}개${
+        customCount > 0 ? ` + 커스텀 ${customCount}개` : ""
+      })를 다운로드했습니다.`,
+      variant: "success",
+    });
+  };
+
   const modeCaption =
     feedMode === "x-api"
       ? "개인 X API v2 연동"
@@ -652,6 +678,15 @@ export function PersonalXFeedSection({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={handleExportOpml}
+            className="min-h-11 px-1 inline-flex items-center gap-1.5 font-semibold text-base-content/75 hover:text-base-content transition-colors pst-press cursor-pointer"
+          >
+            <IconDownload className="w-3.5 h-3.5 text-primary" />
+            <span>OPML 내보내기</span>
+          </button>
+
           <button
             type="button"
             aria-expanded={showCustomPanel}
