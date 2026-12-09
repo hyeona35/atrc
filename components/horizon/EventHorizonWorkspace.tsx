@@ -878,6 +878,29 @@ export function EventHorizonWorkspace({
         onSelect: () => openMoreTab("settings"),
       },
       {
+        id: "nav-local-vs-cloud-roi",
+        title: "로컬 GPU vs 클라우드 API 손익분기 계산기",
+        category: "프론티어 지능 · 분석",
+        icon: <IconSliders className="w-4 h-4" />,
+        keywords: ["roi", "gpu", "mac studio", "h200", "rtx", "cloud", "로컬", "손익분기", "추론비용"],
+        onSelect: () => {
+          handleSelectSection("models");
+          window.setTimeout(() => {
+            document
+              .getElementById("local-vs-cloud-roi")
+              ?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }, 120);
+        },
+      },
+      {
+        id: "nav-opml-rss-export",
+        title: "연구자 RSS OPML 내보내기",
+        category: "인물 X 피드 · 도구",
+        icon: <IconDownload className="w-4 h-4" />,
+        keywords: ["opml", "rss", "atom", "feed", "구독", "내보내기", "연구자"],
+        onSelect: () => handleSelectSection("x-feed"),
+      },
+      {
         id: "action-sync",
         title: "지금 실시간 피드 강제 동기화 (R)",
         category: "자동화 및 앱",
