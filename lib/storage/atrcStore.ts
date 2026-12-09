@@ -881,6 +881,22 @@ export function getMarketOddsSeries(
   return { points, deltaPp };
 }
 
+export function clearHistoryLedger(): TelemetryHistoryEntry[] {
+  const prev = readHistoryLedger();
+  writeJson(KEYS.historyLedger, []);
+  emitStoreChange();
+  return prev;
+}
+
+export function restoreHistoryLedger(entries: TelemetryHistoryEntry[]): void {
+  const cleaned = entries
+    .map(sanitizeHistoryEntry)
+    .filter((e): e is TelemetryHistoryEntry => e !== null)
+    .slice(-MAX_HISTORY_ENTRIES);
+  writeJson(KEYS.historyLedger, cleaned);
+  emitStoreChange();
+}
+
 // ---------- Morning Briefing Markdown Generator ----------
 
 export function generateMorningBriefingMarkdown(params: {

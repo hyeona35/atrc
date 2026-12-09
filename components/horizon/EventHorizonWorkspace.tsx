@@ -66,6 +66,7 @@ import { FrontierModelsSection, MacroFutureSection } from "./CoreMetricsColumn";
 import { PersonalXFeedSection } from "./PersonalXFeedSection";
 import { OnDeviceAiModalBody } from "./OnDeviceAiPanel";
 import { AllMenuSection, type AllMenuTab } from "./AllMenuSection";
+import { MilestoneReadinessSection } from "./MilestoneReadinessSection";
 
 function SectionBoundary({
   title,
@@ -1116,6 +1117,13 @@ export function EventHorizonWorkspace({
               <IntelligenceVelocityChart
                 compact
                 onExploreModels={() => handleSelectSection("models")}
+              />
+            </SectionBoundary>
+
+            <SectionBoundary title="4단계 임계 달성도 체크리스트">
+              <MilestoneReadinessSection
+                onNavigateModels={() => handleSelectSection("models")}
+                onNavigateMacro={() => handleSelectSection("macro")}
               />
             </SectionBoundary>
 
