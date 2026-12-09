@@ -50,6 +50,7 @@ import {
 } from "@/components/ui/icons";
 import { useModal, useToast } from "@/context/OverlayContext";
 import { triggerHaptic } from "@/lib/haptics";
+import { TelemetryHistorySection } from "./MilestoneReadinessSection";
 
 export type AllMenuTab = "saved" | "briefing" | "alerts" | "settings";
 
@@ -838,6 +839,8 @@ export function AllMenuSection({
           <pre className="p-5 sm:p-6 border-y border-base-content/12 bg-base-200/30 text-xs sm:text-[13px] leading-relaxed font-mono whitespace-pre-wrap break-words text-base-content/90 overflow-x-auto">
             {briefingMarkdown}
           </pre>
+
+          <TelemetryHistorySection historyLedger={historyLedger} />
         </div>
       )}
 
