@@ -24,9 +24,11 @@ import {
   restoreSavedSignal,
   restoreSavedSocialPost,
   setNotificationEnabled,
+  updateSavedItemMeta,
   writeWatchlistKeywords,
   type CustomFeedSource,
   type MyForecastState,
+  type SavedItemKind,
   type SavedModelSnapshot,
   type SavedSignalSnapshot,
   type SavedSocialSnapshot,
@@ -42,6 +44,7 @@ import {
   IconDownload,
   IconExternalLink,
   IconPlus,
+  IconSearch,
   IconSliders,
   IconSparkles,
   IconTrash,
@@ -51,6 +54,7 @@ import {
 import { useModal, useToast } from "@/context/OverlayContext";
 import { triggerHaptic } from "@/lib/haptics";
 import { TelemetryHistorySection } from "./MilestoneReadinessSection";
+import { SavedItemAnnotationEditor } from "./SavedItemAnnotationEditor";
 
 export type AllMenuTab = "saved" | "briefing" | "alerts" | "settings";
 
@@ -96,6 +100,13 @@ export function AllMenuSection({
   onForceRefresh,
 }: AllMenuSectionProps) {
   const [savedFilter, setSavedFilter] = useState<SavedFilter>("all");
+  const [savedSearch, setSavedSearch] = useState<string>("");
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [onlyWithNote, setOnlyWithNote] = useState<boolean>(false);
+  const [editingTarget, setEditingTarget] = useState<{
+    kind: SavedItemKind;
+    id: string;
+  } | null>(null);
   const [savedSignals, setSavedSignals] = useState<SavedSignalSnapshot[]>([]);
   const [savedSocial, setSavedSocial] = useState<SavedSocialSnapshot[]>([]);
   const [savedModels, setSavedModels] = useState<SavedModelSnapshot[]>([]);
@@ -139,6 +150,100 @@ export function AllMenuSection({
 
   const totalSavedCount =
     savedSignals.length + savedSocial.length + savedModels.length;
+
+  const { allTagCounts, annotatedCount } = useMemo(() => {
+    const counts = new Map<string, number>();
+    let withNote = 0;
+    const collect = (item: { note?: string; tags?: string[] }) => {
+      if (item.note && item.note.trim().length > 0) withNote += 1;
+      for (const t of item.tags ?? []) {
+        counts.set(t, (counts.get(t) ?? 0) + 1);
+      }
+    };
+    savedSignals.forEach(collect);
+    savedSocial.forEach(collect);
+    savedModels.forEach(collect);
+    const sorted = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+    return { allTagCounts: sorted, annotatedCount: withNote };
+  }, [savedSignals, savedSocial, savedModels]);
+
+  const normalizedQuery = savedSearch.trim().toLowerCase();
+
+  const filteredSignals = useMemo(() => {
+    return savedSignals.filter((item) => {
+      if (onlyWithNote && !item.note) return false;
+      if (
+        selectedTag &&
+        !(item.tags ?? []).some((t) => t.toLowerCase() === selectedTag.toLowerCase())
+      ) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      const hay = `${item.titleKo} ${item.sourceName} ${item.summaryKo} ${item.note ?? ""} ${(item.tags ?? []).join(" ")}`.toLowerCase();
+      return hay.includes(normalizedQuery);
+    });
+  }, [savedSignals, onlyWithNote, selectedTag, normalizedQuery]);
+
+  const filteredSocial = useMemo(() => {
+    return savedSocial.filter((post) => {
+      if (onlyWithNote && !post.note) return false;
+      if (
+        selectedTag &&
+        !(post.tags ?? []).some((t) => t.toLowerCase() === selectedTag.toLowerCase())
+      ) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      const hay = `${post.authorName} ${post.handle} ${post.sourceLabel} ${post.summaryKo} ${post.note ?? ""} ${(post.tags ?? []).join(" ")}`.toLowerCase();
+      return hay.includes(normalizedQuery);
+    });
+  }, [savedSocial, onlyWithNote, selectedTag, normalizedQuery]);
+
+  const filteredModels = useMemo(() => {
+    return savedModels.filter((model) => {
+      if (onlyWithNote && !model.note) return false;
+      if (
+        selectedTag &&
+        !(model.tags ?? []).some((t) => t.toLowerCase() === selectedTag.toLowerCase())
+      ) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      const hay = `${model.name} ${model.provider} ${model.note ?? ""} ${(model.tags ?? []).join(" ")}`.toLowerCase();
+      return hay.includes(normalizedQuery);
+    });
+  }, [savedModels, onlyWithNote, selectedTag, normalizedQuery]);
+
+  const filteredSavedTotal =
+    (savedFilter === "all" || savedFilter === "signals" ? filteredSignals.length : 0) +
+    (savedFilter === "all" || savedFilter === "social" ? filteredSocial.length : 0) +
+    (savedFilter === "all" || savedFilter === "models" ? filteredModels.length : 0);
+
+  const hasActiveSavedSubfilter =
+    normalizedQuery.length > 0 || selectedTag !== null || onlyWithNote;
+
+  const handleSaveAnnotation = (
+    kind: SavedItemKind,
+    id: string,
+    label: string,
+    next: { note: string; tags: string[] }
+  ) => {
+    const prev = updateSavedItemMeta(kind, id, next);
+    setEditingTarget(null);
+    if (!prev) return;
+    showToast({
+      title: "연구 메모 · 태그 저장됨",
+      description: label,
+      variant: "success",
+      undoLabel: "실행 취소",
+      onUndo: () => {
+        updateSavedItemMeta(kind, id, {
+          note: prev.prevNote,
+          tags: prev.prevTags,
+        });
+      },
+    });
+  };
 
   const briefingMarkdown = useMemo(
     () =>
@@ -206,26 +311,30 @@ export function AllMenuSection({
   const handleExportSavedMarkdown = () => {
     triggerHaptic("light");
     const today = new Date().toISOString().slice(0, 10);
+    const fmtTags = (tags?: string[]) =>
+      tags && tags.length > 0 ? ` [${tags.map((t) => `#${t}`).join(" ")}]` : "";
+    const fmtNote = (note?: string) => (note ? `\n  - 메모: ${note}` : "");
     const lines = [
       `# ATRC 통합 저장함 (${today})`,
       "",
       `## 저장된 시그널 (${savedSignals.length}건)`,
       ...savedSignals.map(
-        (s) => `- **[${s.sourceName}]** ${s.titleKo}\n  - ${s.summaryKo}\n  - ${s.url}`
+        (s) =>
+          `- **[${s.sourceName}]** ${s.titleKo}${fmtTags(s.tags)}\n  - ${s.summaryKo}${fmtNote(s.note)}\n  - ${s.url}`
       ),
       "",
       `## 저장된 X · 소셜 포스트 (${savedSocial.length}건)`,
       ...savedSocial.map(
         (p) =>
-          `- **[${p.tier}] ${p.authorName} (${p.handle} · ${p.sourceLabel})**: ${p.summaryKo}\n  - ${p.url}`
+          `- **[${p.tier}] ${p.authorName} (${p.handle} · ${p.sourceLabel})**${fmtTags(p.tags)}: ${p.summaryKo}${fmtNote(p.note)}\n  - ${p.url}`
       ),
       "",
       `## 관심 프론티어 모델 (${savedModels.length}개)`,
       ...savedModels.map(
         (m) =>
-          `- **${m.name}** (${m.provider}) · 컨텍스트 ${formatContextShort(
+          `- **${m.name}** (${m.provider})${fmtTags(m.tags)} · 컨텍스트 ${formatContextShort(
             m.contextLength
-          )} · 입력 ${m.promptPricePerMillion} / 출력 ${m.completionPricePerMillion}`
+          )} · 입력 ${m.promptPricePerMillion} / 출력 ${m.completionPricePerMillion}${fmtNote(m.note)}`
       ),
     ];
     const blob = new Blob([lines.join("\n")], {
@@ -241,7 +350,7 @@ export function AllMenuSection({
     URL.revokeObjectURL(url);
     showToast({
       title: "통합 저장함 내보내기 완료",
-      description: `${totalSavedCount}건의 저장 항목을 Markdown으로 내려받았습니다.`,
+      description: `${totalSavedCount}건의 저장 항목(메모·태그 포함)을 Markdown으로 내려받았습니다.`,
       variant: "success",
     });
   };
@@ -576,222 +685,595 @@ export function AllMenuSection({
             )}
           </div>
 
+          {totalSavedCount > 0 && (
+            <search
+              aria-label="통합 저장함 검색 및 태그 필터"
+              className="p-4 rounded-3xl material-regular space-y-3"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+                <div className="flex-1 space-y-1">
+                  <label
+                    htmlFor="saved-hub-search"
+                    className="text-xs font-bold text-base-content inline-flex items-center gap-1.5"
+                  >
+                    <IconSearch className="w-3.5 h-3.5 text-base-content/60" />
+                    <span>저장함 검색 (제목 · 메모 · 태그)</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="saved-hub-search"
+                      name="saved_search"
+                      type="search"
+                      value={savedSearch}
+                      onChange={(e) => setSavedSearch(e.target.value)}
+                      placeholder="키워드, #태그 또는 메모 내용 입력…"
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="w-full min-h-11 rounded-2xl border border-base-content/15 bg-base-100/80 ps-3.5 pe-11 text-base sm:text-sm text-base-content placeholder:text-base-content/45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    />
+                    {savedSearch.length > 0 && (
+                      <button
+                        type="button"
+                        aria-label="저장함 검색어 지우기"
+                        onClick={() => setSavedSearch("")}
+                        className="absolute end-0 top-1/2 -translate-y-1/2 min-w-11 min-h-11 inline-flex items-center justify-center text-base-content/55 hover:text-base-content pst-press"
+                      >
+                        <IconXMark className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    aria-pressed={onlyWithNote}
+                    onClick={() => {
+                      triggerHaptic("selection");
+                      setOnlyWithNote((prev) => !prev);
+                    }}
+                    className={`min-h-11 px-3.5 rounded-2xl text-xs font-semibold border transition-colors pst-press ${
+                      onlyWithNote
+                        ? "bg-primary text-primary-content border-primary"
+                        : "border-base-content/15 text-base-content/75 hover:text-base-content hover:bg-base-content/5"
+                    }`}
+                  >
+                    메모 있음 ({annotatedCount})
+                  </button>
+
+                  {hasActiveSavedSubfilter && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic("light");
+                        setSavedSearch("");
+                        setSelectedTag(null);
+                        setOnlyWithNote(false);
+                      }}
+                      className="min-h-11 px-3 rounded-2xl text-xs font-semibold text-base-content/70 hover:text-base-content hover:bg-base-content/5 pst-press"
+                    >
+                      필터 초기화
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {allTagCounts.length > 0 && (
+                <div
+                  role="group"
+                  aria-label="사용 중인 연구 태그 필터"
+                  className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-base-content/8"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={selectedTag === null}
+                    onClick={() => {
+                      triggerHaptic("selection");
+                      setSelectedTag(null);
+                    }}
+                    className={`min-h-11 px-3 rounded-2xl text-xs font-semibold border transition-colors pst-press ${
+                      selectedTag === null
+                        ? "bg-base-content/10 text-base-content border-base-content/20"
+                        : "border-transparent text-base-content/65 hover:text-base-content"
+                    }`}
+                  >
+                    모든 태그
+                  </button>
+                  {allTagCounts.map(([tag, count]) => {
+                    const active =
+                      selectedTag?.toLowerCase() === tag.toLowerCase();
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          triggerHaptic("selection");
+                          setSelectedTag((prev) =>
+                            prev?.toLowerCase() === tag.toLowerCase()
+                              ? null
+                              : tag
+                          );
+                        }}
+                        className={`min-h-11 px-3 rounded-2xl text-xs font-mono font-semibold border transition-colors pst-press ${
+                          active
+                            ? "bg-primary text-primary-content border-primary"
+                            : "border-base-content/12 text-base-content/80 hover:border-primary/40 hover:text-base-content"
+                        }`}
+                      >
+                        #{tag}{" "}
+                        <span className="opacity-70 tabular-nums">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </search>
+          )}
+
           {totalSavedCount === 0 ? (
             <EmptyState
               title="저장된 항목이 없습니다"
               description="실시간 시그널, 인물 X 피드 또는 프론티어 모델 목록에서 북마크 아이콘을 눌러 보관해 보세요."
             />
+          ) : filteredSavedTotal === 0 ? (
+            <EmptyState
+              title="일치하는 저장 항목이 없습니다"
+              description="검색어, 태그 또는 메모 필터 조건을 완화해 보세요."
+              action={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setSavedSearch("");
+                    setSelectedTag(null);
+                    setOnlyWithNote(false);
+                    setSavedFilter("all");
+                  }}
+                >
+                  저장함 필터 초기화
+                </Button>
+              }
+            />
           ) : (
             <div className="space-y-6">
               {(savedFilter === "all" || savedFilter === "signals") &&
-                savedSignals.length > 0 && (
+                filteredSignals.length > 0 && (
                   <div className="space-y-2">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-base-content/60 px-1">
-                      저장된 시그널 ({savedSignals.length})
+                      저장된 시그널 ({filteredSignals.length})
                     </h3>
                     <div className="divide-y divide-base-content/10 border-y border-base-content/10">
-                      {savedSignals.map((item) => (
-                        <div
-                          key={item.id}
-                          className="py-4 flex items-start justify-between gap-3"
-                        >
-                          <div className="space-y-1 min-w-0">
-                            <p
-                              className="text-xs font-mono"
-                              style={{ color: "var(--label-secondary)" }}
-                            >
-                              {item.sourceName} · {item.signalGrade}
-                            </p>
-                            <p className="text-sm font-bold text-base-content leading-snug">
-                              {item.titleKo}
-                            </p>
-                            <p
-                              className="text-xs leading-relaxed line-clamp-2"
-                              style={{ color: "var(--label-secondary)" }}
-                            >
-                              {item.summaryKo}
-                            </p>
+                      {filteredSignals.map((item) => {
+                        const isEditing =
+                          editingTarget?.kind === "signal" &&
+                          editingTarget.id === item.id;
+                        const hasMeta =
+                          Boolean(item.note) ||
+                          Boolean(item.tags && item.tags.length > 0);
+                        return (
+                          <div key={item.id} className="py-4">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="space-y-1.5 min-w-0 flex-1">
+                                <p
+                                  className="text-xs font-mono"
+                                  style={{ color: "var(--label-secondary)" }}
+                                >
+                                  {item.sourceName} · {item.signalGrade}
+                                </p>
+                                <p className="text-sm font-bold text-base-content leading-snug">
+                                  {item.titleKo}
+                                </p>
+                                <p
+                                  className="text-xs leading-relaxed line-clamp-2"
+                                  style={{ color: "var(--label-secondary)" }}
+                                >
+                                  {item.summaryKo}
+                                </p>
+                                {item.tags && item.tags.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                    {item.tags.map((tag) => (
+                                      <button
+                                        key={tag}
+                                        type="button"
+                                        onClick={() => {
+                                          triggerHaptic("selection");
+                                          setSelectedTag((prev) =>
+                                            prev?.toLowerCase() ===
+                                            tag.toLowerCase()
+                                              ? null
+                                              : tag
+                                          );
+                                        }}
+                                        className="min-h-8 px-2.5 rounded-xl bg-primary/10 text-[11px] font-mono font-semibold text-primary hover:bg-primary/20 transition-colors pst-press"
+                                      >
+                                        #{tag}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                                {item.note && (
+                                  <p className="text-xs leading-relaxed text-base-content/90 border-s-2 border-primary/45 ps-3 py-0.5 break-keep">
+                                    {item.note}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  aria-expanded={isEditing}
+                                  aria-label={
+                                    hasMeta ? "연구 메모 · 태그 편집" : "연구 메모 · 태그 추가"
+                                  }
+                                  title={hasMeta ? "메모 · 태그 편집" : "메모 · 태그 추가"}
+                                  onClick={() => {
+                                    triggerHaptic("light");
+                                    setEditingTarget((prev) =>
+                                      prev?.kind === "signal" &&
+                                      prev.id === item.id
+                                        ? null
+                                        : { kind: "signal", id: item.id }
+                                    );
+                                  }}
+                                  className={`min-h-11 px-2.5 inline-flex items-center justify-center rounded-2xl text-xs font-semibold transition-colors pst-press ${
+                                    isEditing || hasMeta
+                                      ? "text-primary bg-primary/10"
+                                      : "text-base-content/70 hover:text-base-content hover:bg-base-content/5"
+                                  }`}
+                                >
+                                  {hasMeta ? "메모 편집" : "+ 메모"}
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="요약 복사"
+                                  title="요약 복사"
+                                  onClick={() =>
+                                    void handleCopyCitation(
+                                      `**[${item.sourceName}] ${item.titleKo}**\n> ${item.summaryKo}${
+                                        item.note ? `\n- 메모: ${item.note}` : ""
+                                      }\n- 원문: ${item.url}`,
+                                      item.sourceName
+                                    )
+                                  }
+                                  className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/75 hover:text-base-content hover:bg-base-content/5 pst-press"
+                                >
+                                  <IconClipboard className="w-4 h-4" />
+                                </button>
+                                <a
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label="원문 열기"
+                                  title="원문 열기"
+                                  className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/75 hover:text-base-content hover:bg-base-content/5 pst-press"
+                                >
+                                  <IconExternalLink className="w-4 h-4" />
+                                </a>
+                                <button
+                                  type="button"
+                                  aria-label="저장 해제"
+                                  title="저장 해제"
+                                  onClick={() => {
+                                    triggerHaptic("light");
+                                    removeSavedSignalById(item.id);
+                                    showToast({
+                                      title: "저장된 시그널 해제됨",
+                                      description: item.titleKo,
+                                      variant: "info",
+                                      undoLabel: "실행 취소",
+                                      onUndo: () => restoreSavedSignal(item),
+                                    });
+                                  }}
+                                  className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/60 hover:text-error hover:bg-error/10 pst-press"
+                                >
+                                  <IconTrash className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                            {isEditing && (
+                              <SavedItemAnnotationEditor
+                                itemTitle={item.titleKo}
+                                initialNote={item.note}
+                                initialTags={item.tags}
+                                onSave={(next) =>
+                                  handleSaveAnnotation(
+                                    "signal",
+                                    item.id,
+                                    item.titleKo,
+                                    next
+                                  )
+                                }
+                                onCancel={() => setEditingTarget(null)}
+                              />
+                            )}
                           </div>
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            <button
-                              type="button"
-                              aria-label="요약 복사"
-                              title="요약 복사"
-                              onClick={() =>
-                                void handleCopyCitation(
-                                  `**[${item.sourceName}] ${item.titleKo}**\n> ${item.summaryKo}\n- 원문: ${item.url}`,
-                                  item.sourceName
-                                )
-                              }
-                              className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/75 hover:text-base-content hover:bg-base-content/5 pst-press"
-                            >
-                              <IconClipboard className="w-4 h-4" />
-                            </button>
-                            <a
-                              href={item.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              aria-label="원문 열기"
-                              title="원문 열기"
-                              className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/75 hover:text-base-content hover:bg-base-content/5 pst-press"
-                            >
-                              <IconExternalLink className="w-4 h-4" />
-                            </a>
-                            <button
-                              type="button"
-                              aria-label="저장 해제"
-                              title="저장 해제"
-                              onClick={() => {
-                                triggerHaptic("light");
-                                removeSavedSignalById(item.id);
-                                showToast({
-                                  title: "저장된 시그널 해제됨",
-                                  description: item.titleKo,
-                                  variant: "info",
-                                  undoLabel: "실행 취소",
-                                  onUndo: () => restoreSavedSignal(item),
-                                });
-                              }}
-                              className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/60 hover:text-error hover:bg-error/10 pst-press"
-                            >
-                              <IconTrash className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
 
               {(savedFilter === "all" || savedFilter === "social") &&
-                savedSocial.length > 0 && (
+                filteredSocial.length > 0 && (
                   <div className="space-y-2">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-base-content/60 px-1">
-                      저장된 X · 소셜 포스트 ({savedSocial.length})
+                      저장된 X · 소셜 포스트 ({filteredSocial.length})
                     </h3>
                     <div className="divide-y divide-base-content/10 border-y border-base-content/10">
-                      {savedSocial.map((post) => (
-                        <div
-                          key={post.id}
-                          className="py-4 flex items-start justify-between gap-3"
-                        >
-                          <div className="space-y-1 min-w-0">
-                            <p className="text-xs">
-                              <span className="font-mono font-bold text-accent-primary">
-                                [{post.tier}]
-                              </span>{" "}
-                              <span className="font-bold text-base-content">
-                                {post.authorName}
-                              </span>{" "}
-                              <span
-                                className="font-mono"
-                                style={{ color: "var(--label-secondary)" }}
-                              >
-                                {post.handle} · {post.sourceLabel}
-                              </span>
-                            </p>
-                            <p className="text-sm text-base-content leading-relaxed">
-                              {post.summaryKo}
-                            </p>
+                      {filteredSocial.map((post) => {
+                        const isEditing =
+                          editingTarget?.kind === "social" &&
+                          editingTarget.id === post.id;
+                        const hasMeta =
+                          Boolean(post.note) ||
+                          Boolean(post.tags && post.tags.length > 0);
+                        return (
+                          <div key={post.id} className="py-4">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="space-y-1.5 min-w-0 flex-1">
+                                <p className="text-xs">
+                                  <span className="font-mono font-bold text-accent-primary">
+                                    [{post.tier}]
+                                  </span>{" "}
+                                  <span className="font-bold text-base-content">
+                                    {post.authorName}
+                                  </span>{" "}
+                                  <span
+                                    className="font-mono"
+                                    style={{ color: "var(--label-secondary)" }}
+                                  >
+                                    {post.handle} · {post.sourceLabel}
+                                  </span>
+                                </p>
+                                <p className="text-sm text-base-content leading-relaxed">
+                                  {post.summaryKo}
+                                </p>
+                                {post.tags && post.tags.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                    {post.tags.map((tag) => (
+                                      <button
+                                        key={tag}
+                                        type="button"
+                                        onClick={() => {
+                                          triggerHaptic("selection");
+                                          setSelectedTag((prev) =>
+                                            prev?.toLowerCase() ===
+                                            tag.toLowerCase()
+                                              ? null
+                                              : tag
+                                          );
+                                        }}
+                                        className="min-h-8 px-2.5 rounded-xl bg-primary/10 text-[11px] font-mono font-semibold text-primary hover:bg-primary/20 transition-colors pst-press"
+                                      >
+                                        #{tag}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                                {post.note && (
+                                  <p className="text-xs leading-relaxed text-base-content/90 border-s-2 border-primary/45 ps-3 py-0.5 break-keep">
+                                    {post.note}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  aria-expanded={isEditing}
+                                  aria-label={
+                                    hasMeta ? "연구 메모 · 태그 편집" : "연구 메모 · 태그 추가"
+                                  }
+                                  title={hasMeta ? "메모 · 태그 편집" : "메모 · 태그 추가"}
+                                  onClick={() => {
+                                    triggerHaptic("light");
+                                    setEditingTarget((prev) =>
+                                      prev?.kind === "social" &&
+                                      prev.id === post.id
+                                        ? null
+                                        : { kind: "social", id: post.id }
+                                    );
+                                  }}
+                                  className={`min-h-11 px-2.5 inline-flex items-center justify-center rounded-2xl text-xs font-semibold transition-colors pst-press ${
+                                    isEditing || hasMeta
+                                      ? "text-primary bg-primary/10"
+                                      : "text-base-content/70 hover:text-base-content hover:bg-base-content/5"
+                                  }`}
+                                >
+                                  {hasMeta ? "메모 편집" : "+ 메모"}
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="요약 복사"
+                                  title="요약 복사"
+                                  onClick={() =>
+                                    void handleCopyCitation(
+                                      `[${post.tier}] ${post.authorName} (${post.handle}) · ${post.sourceLabel}\n${post.summaryKo}${
+                                        post.note ? `\n메모: ${post.note}` : ""
+                                      }\n${post.url}`,
+                                      post.authorName
+                                    )
+                                  }
+                                  className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/75 hover:text-base-content hover:bg-base-content/5 pst-press"
+                                >
+                                  <IconClipboard className="w-4 h-4" />
+                                </button>
+                                <a
+                                  href={post.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label="포스트 원문 열기"
+                                  title="포스트 원문 열기"
+                                  className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/75 hover:text-base-content hover:bg-base-content/5 pst-press"
+                                >
+                                  <IconExternalLink className="w-4 h-4" />
+                                </a>
+                                <button
+                                  type="button"
+                                  aria-label="저장 해제"
+                                  title="저장 해제"
+                                  onClick={() => {
+                                    triggerHaptic("light");
+                                    removeSavedSocialById(post.id);
+                                    showToast({
+                                      title: "저장된 포스트 해제됨",
+                                      description: `${post.authorName} (${post.handle})`,
+                                      variant: "info",
+                                      undoLabel: "실행 취소",
+                                      onUndo: () => restoreSavedSocialPost(post),
+                                    });
+                                  }}
+                                  className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/60 hover:text-error hover:bg-error/10 pst-press"
+                                >
+                                  <IconTrash className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                            {isEditing && (
+                              <SavedItemAnnotationEditor
+                                itemTitle={`${post.authorName} (${post.handle})`}
+                                initialNote={post.note}
+                                initialTags={post.tags}
+                                onSave={(next) =>
+                                  handleSaveAnnotation(
+                                    "social",
+                                    post.id,
+                                    `${post.authorName} (${post.handle})`,
+                                    next
+                                  )
+                                }
+                                onCancel={() => setEditingTarget(null)}
+                              />
+                            )}
                           </div>
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            <button
-                              type="button"
-                              aria-label="요약 복사"
-                              title="요약 복사"
-                              onClick={() =>
-                                void handleCopyCitation(
-                                  `[${post.tier}] ${post.authorName} (${post.handle}) · ${post.sourceLabel}\n${post.summaryKo}\n${post.url}`,
-                                  post.authorName
-                                )
-                              }
-                              className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/75 hover:text-base-content hover:bg-base-content/5 pst-press"
-                            >
-                              <IconClipboard className="w-4 h-4" />
-                            </button>
-                            <a
-                              href={post.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              aria-label="포스트 원문 열기"
-                              title="포스트 원문 열기"
-                              className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/75 hover:text-base-content hover:bg-base-content/5 pst-press"
-                            >
-                              <IconExternalLink className="w-4 h-4" />
-                            </a>
-                            <button
-                              type="button"
-                              aria-label="저장 해제"
-                              title="저장 해제"
-                              onClick={() => {
-                                triggerHaptic("light");
-                                removeSavedSocialById(post.id);
-                                showToast({
-                                  title: "저장된 포스트 해제됨",
-                                  description: `${post.authorName} (${post.handle})`,
-                                  variant: "info",
-                                  undoLabel: "실행 취소",
-                                  onUndo: () => restoreSavedSocialPost(post),
-                                });
-                              }}
-                              className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/60 hover:text-error hover:bg-error/10 pst-press"
-                            >
-                              <IconTrash className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
 
               {(savedFilter === "all" || savedFilter === "models") &&
-                savedModels.length > 0 && (
+                filteredModels.length > 0 && (
                   <div className="space-y-2">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-base-content/60 px-1">
-                      관심 프론티어 모델 ({savedModels.length})
+                      관심 프론티어 모델 ({filteredModels.length})
                     </h3>
                     <div className="divide-y divide-base-content/10 border-y border-base-content/10">
-                      {savedModels.map((model) => (
-                        <div
-                          key={model.id}
-                          className="py-3.5 flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0 space-y-0.5">
-                            <p className="text-sm font-bold text-base-content truncate">
-                              {model.name}
-                            </p>
-                            <p
-                              className="text-xs font-mono tabular-nums"
-                              style={{ color: "var(--label-secondary)" }}
-                            >
-                              {model.provider} · 컨텍스트{" "}
-                              {formatContextShort(model.contextLength)} · 입력{" "}
-                              {model.promptPricePerMillion} / 출력{" "}
-                              {model.completionPricePerMillion}
-                            </p>
+                      {filteredModels.map((model) => {
+                        const isEditing =
+                          editingTarget?.kind === "model" &&
+                          editingTarget.id === model.id;
+                        const hasMeta =
+                          Boolean(model.note) ||
+                          Boolean(model.tags && model.tags.length > 0);
+                        return (
+                          <div key={model.id} className="py-3.5">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0 space-y-1 flex-1">
+                                <p className="text-sm font-bold text-base-content truncate">
+                                  {model.name}
+                                </p>
+                                <p
+                                  className="text-xs font-mono tabular-nums"
+                                  style={{ color: "var(--label-secondary)" }}
+                                >
+                                  {model.provider} · 컨텍스트{" "}
+                                  {formatContextShort(model.contextLength)} · 입력{" "}
+                                  {model.promptPricePerMillion} / 출력{" "}
+                                  {model.completionPricePerMillion}
+                                </p>
+                                {model.tags && model.tags.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                    {model.tags.map((tag) => (
+                                      <button
+                                        key={tag}
+                                        type="button"
+                                        onClick={() => {
+                                          triggerHaptic("selection");
+                                          setSelectedTag((prev) =>
+                                            prev?.toLowerCase() ===
+                                            tag.toLowerCase()
+                                              ? null
+                                              : tag
+                                          );
+                                        }}
+                                        className="min-h-8 px-2.5 rounded-xl bg-primary/10 text-[11px] font-mono font-semibold text-primary hover:bg-primary/20 transition-colors pst-press"
+                                      >
+                                        #{tag}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                                {model.note && (
+                                  <p className="text-xs leading-relaxed text-base-content/90 border-s-2 border-primary/45 ps-3 py-0.5 break-keep">
+                                    {model.note}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  aria-expanded={isEditing}
+                                  aria-label={
+                                    hasMeta ? "연구 메모 · 태그 편집" : "연구 메모 · 태그 추가"
+                                  }
+                                  title={hasMeta ? "메모 · 태그 편집" : "메모 · 태그 추가"}
+                                  onClick={() => {
+                                    triggerHaptic("light");
+                                    setEditingTarget((prev) =>
+                                      prev?.kind === "model" &&
+                                      prev.id === model.id
+                                        ? null
+                                        : { kind: "model", id: model.id }
+                                    );
+                                  }}
+                                  className={`min-h-11 px-2.5 inline-flex items-center justify-center rounded-2xl text-xs font-semibold transition-colors pst-press ${
+                                    isEditing || hasMeta
+                                      ? "text-primary bg-primary/10"
+                                      : "text-base-content/70 hover:text-base-content hover:bg-base-content/5"
+                                  }`}
+                                >
+                                  {hasMeta ? "메모 편집" : "+ 메모"}
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="관심 모델 해제"
+                                  title="관심 모델 해제"
+                                  onClick={() => {
+                                    triggerHaptic("light");
+                                    removeSavedModelById(model.id);
+                                    showToast({
+                                      title: "관심 모델 해제됨",
+                                      description: model.name,
+                                      variant: "info",
+                                      undoLabel: "실행 취소",
+                                      onUndo: () => restoreSavedModel(model),
+                                    });
+                                  }}
+                                  className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/60 hover:text-error hover:bg-error/10 shrink-0 pst-press"
+                                >
+                                  <IconTrash className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                            {isEditing && (
+                              <SavedItemAnnotationEditor
+                                itemTitle={model.name}
+                                initialNote={model.note}
+                                initialTags={model.tags}
+                                onSave={(next) =>
+                                  handleSaveAnnotation(
+                                    "model",
+                                    model.id,
+                                    model.name,
+                                    next
+                                  )
+                                }
+                                onCancel={() => setEditingTarget(null)}
+                              />
+                            )}
                           </div>
-                          <button
-                            type="button"
-                            aria-label="관심 모델 해제"
-                            title="관심 모델 해제"
-                            onClick={() => {
-                              triggerHaptic("light");
-                              removeSavedModelById(model.id);
-                              showToast({
-                                title: "관심 모델 해제됨",
-                                description: model.name,
-                                variant: "info",
-                                undoLabel: "실행 취소",
-                                onUndo: () => restoreSavedModel(model),
-                              });
-                            }}
-                            className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl text-base-content/60 hover:text-error hover:bg-error/10 shrink-0 pst-press"
-                          >
-                            <IconTrash className="w-4 h-4" />
-                          </button>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
