@@ -174,7 +174,7 @@ export function SavedItemAnnotationEditor({
                   type="button"
                   aria-label={`${tag} 태그 제거`}
                   onClick={() => removeTag(tag)}
-                  className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-xl hover:bg-primary/15 pst-press"
+                  className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-xl hover:bg-primary/15 pst-press"
                 >
                   <IconXMark className="w-3.5 h-3.5" />
                 </button>

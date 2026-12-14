@@ -25,7 +25,9 @@ interface ChromeLanguageModelSession {
 }
 
 interface ChromeLanguageModelFactory {
-  availability?: () => Promise<string>;
+  availability?: (opts?: {
+    expectedOutputs?: Array<{ type: string; languages: string[] }>;
+  }) => Promise<string>;
   create: (opts?: { systemPrompt?: string }) => Promise<ChromeLanguageModelSession>;
 }
 
@@ -35,11 +37,12 @@ interface ChromeSummarizerInstance {
 }
 
 interface ChromeSummarizerFactory {
-  availability?: () => Promise<string>;
+  availability?: (opts?: { outputLanguage?: string }) => Promise<string>;
   create: (opts?: {
     type?: string;
     format?: string;
     length?: string;
+    outputLanguage?: string;
   }) => Promise<ChromeSummarizerInstance>;
 }
 
@@ -156,7 +159,9 @@ export async function probeInitialOnDeviceStatus(): Promise<OnDeviceAiStatus> {
   try {
     const lm = getChromeLanguageModelFactory();
     if (lm?.availability) {
-      const avail = await lm.availability();
+      const avail = await lm.availability({
+        expectedOutputs: [{ type: "text", languages: ["en"] }],
+      });
       if (avail === "available" || avail === "readily") {
         chromeBuiltinAvailable = true;
       }
@@ -164,7 +169,7 @@ export async function probeInitialOnDeviceStatus(): Promise<OnDeviceAiStatus> {
     if (!chromeBuiltinAvailable) {
       const sum = getChromeSummarizerFactory();
       if (sum?.availability) {
-        const avail = await sum.availability();
+        const avail = await sum.availability({ outputLanguage: "en" });
         if (avail === "available" || avail === "readily") {
           chromeBuiltinAvailable = true;
         }
