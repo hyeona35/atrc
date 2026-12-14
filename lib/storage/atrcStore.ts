@@ -25,6 +25,17 @@ const KEYS = {
 
 export const DEFAULT_WATCHLIST_KEYWORDS = ["Opus", "METR", "ARC-AGI", "Mistral"];
 export const MAX_CUSTOM_FEEDS = 10;
+export const MAX_TAGS_PER_ITEM = 6;
+export const MAX_NOTE_LENGTH = 280;
+export const PRESET_RESEARCH_TAGS = [
+  "AGI",
+  "추론",
+  "에이전트",
+  "오픈웨이트",
+  "인프라",
+  "안전",
+  "논문",
+] as const;
 
 export interface SavedSignalSnapshot {
   id: string;
@@ -35,6 +46,8 @@ export interface SavedSignalSnapshot {
   url: string;
   publishedIso: string;
   savedAtIso: string;
+  note?: string;
+  tags?: string[];
 }
 
 export interface SavedSocialSnapshot {
@@ -47,6 +60,8 @@ export interface SavedSocialSnapshot {
   url: string;
   createdAtIso: string;
   savedAtIso: string;
+  note?: string;
+  tags?: string[];
 }
 
 export interface SavedModelSnapshot {
@@ -58,6 +73,8 @@ export interface SavedModelSnapshot {
   completionPricePerMillion: string;
   isOpenWeight?: boolean;
   savedAtIso: string;
+  note?: string;
+  tags?: string[];
 }
 
 export type CustomFeedKind = "bluesky" | "rss" | "x";
@@ -356,6 +373,97 @@ export function restoreSavedModel(snapshot: SavedModelSnapshot): void {
   const existing = readSavedModels().filter((m) => m.id !== snapshot.id);
   writeJson(KEYS.savedModels, [snapshot, ...existing].slice(0, 60));
   emitStoreChange();
+}
+
+// ---------- Personal Research Notes & Tags for Saved Hub ----------
+
+export type SavedItemKind = "signal" | "social" | "model";
+
+export function sanitizeResearchNote(note: unknown): string | undefined {
+  if (typeof note !== "string") return undefined;
+  const cleaned = note.trim().slice(0, MAX_NOTE_LENGTH);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+export function sanitizeResearchTags(tags: unknown): string[] | undefined {
+  if (!Array.isArray(tags)) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tags) {
+    if (typeof raw !== "string") continue;
+    const cleaned = raw.replace(/^#+/, "").trim().replace(/\s+/g, " ").slice(0, 20);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cleaned);
+    if (out.length >= MAX_TAGS_PER_ITEM) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+export function updateSavedItemMeta(
+  kind: SavedItemKind,
+  id: string,
+  patch: { note?: string; tags?: string[] }
+): { prevNote?: string; prevTags?: string[] } | null {
+  const nextNote = sanitizeResearchNote(patch.note);
+  const nextTags = sanitizeResearchTags(patch.tags);
+
+  if (kind === "signal") {
+    const items = readSavedSignals();
+    const target = items.find((s) => s.id === id);
+    if (!target) return null;
+    const prev = { prevNote: target.note, prevTags: target.tags };
+    const updated = items.map((s) =>
+      s.id === id
+        ? {
+            ...s,
+            note: nextNote,
+            tags: nextTags,
+          }
+        : s
+    );
+    writeJson(KEYS.savedSignals, updated);
+    emitStoreChange();
+    return prev;
+  }
+
+  if (kind === "social") {
+    const items = readSavedSocialPosts();
+    const target = items.find((p) => p.id === id);
+    if (!target) return null;
+    const prev = { prevNote: target.note, prevTags: target.tags };
+    const updated = items.map((p) =>
+      p.id === id
+        ? {
+            ...p,
+            note: nextNote,
+            tags: nextTags,
+          }
+        : p
+    );
+    writeJson(KEYS.savedSocial, updated);
+    emitStoreChange();
+    return prev;
+  }
+
+  const items = readSavedModels();
+  const target = items.find((m) => m.id === id);
+  if (!target) return null;
+  const prev = { prevNote: target.note, prevTags: target.tags };
+  const updated = items.map((m) =>
+    m.id === id
+      ? {
+          ...m,
+          note: nextNote,
+          tags: nextTags,
+        }
+      : m
+  );
+  writeJson(KEYS.savedModels, updated);
+  emitStoreChange();
+  return prev;
 }
 
 // ---------- Watchlist Keywords (shared with SignalRadarColumn) ----------
@@ -994,12 +1102,16 @@ export function generateMorningBriefingMarkdown(params: {
       `## 내 저장함 발췌 (시그널 ${params.savedSignals.length}건 · 소셜 ${params.savedSocial.length}건)`
     );
     for (const s of params.savedSignals.slice(0, 3)) {
-      lines.push(`- [${s.sourceName}] ${s.titleKo} (${s.url})`);
+      const tagStr = s.tags?.length ? ` [${s.tags.map((t) => `#${t}`).join(" ")}]` : "";
+      lines.push(`- [${s.sourceName}] ${s.titleKo}${tagStr} (${s.url})`);
+      if (s.note) lines.push(`  - 메모: ${s.note}`);
     }
     for (const p of params.savedSocial.slice(0, 3)) {
+      const tagStr = p.tags?.length ? ` [${p.tags.map((t) => `#${t}`).join(" ")}]` : "";
       lines.push(
-        `- [${p.authorName} · ${p.sourceLabel}] ${p.summaryKo.slice(0, 90)} (${p.url})`
+        `- [${p.authorName} · ${p.sourceLabel}] ${p.summaryKo.slice(0, 90)}${tagStr} (${p.url})`
       );
+      if (p.note) lines.push(`  - 메모: ${p.note}`);
     }
     lines.push("");
   }
@@ -1047,6 +1159,11 @@ export function parseAtrcBackupJson(rawText: string): {
               typeof s?.id === "string" && typeof s?.url === "string"
           )
           .slice(0, 120)
+          .map((s) => ({
+            ...s,
+            note: sanitizeResearchNote(s.note),
+            tags: sanitizeResearchTags(s.tags),
+          }))
       : [];
 
     const savedSocial = Array.isArray(obj.savedSocial)
@@ -1056,12 +1173,22 @@ export function parseAtrcBackupJson(rawText: string): {
               typeof p?.id === "string" && typeof p?.url === "string"
           )
           .slice(0, 120)
+          .map((p) => ({
+            ...p,
+            note: sanitizeResearchNote(p.note),
+            tags: sanitizeResearchTags(p.tags),
+          }))
       : [];
 
     const savedModels = Array.isArray(obj.savedModels)
       ? obj.savedModels
           .filter((m): m is SavedModelSnapshot => typeof m?.id === "string")
           .slice(0, 60)
+          .map((m) => ({
+            ...m,
+            note: sanitizeResearchNote(m.note),
+            tags: sanitizeResearchTags(m.tags),
+          }))
       : [];
 
     const watchlistKeywords = Array.isArray(obj.watchlistKeywords)
