@@ -25,6 +25,7 @@ import {
 import { MyForecastPanel } from "./MyForecastPanel";
 
 interface CountdownParts {
+  isPassed: boolean;
   days: number;
   hours: string;
   minutes: string;
@@ -32,7 +33,8 @@ interface CountdownParts {
 }
 
 function computeCountdown(targetMs: number, nowMs: number): CountdownParts {
-  const diff = Math.max(0, targetMs - nowMs);
+  const isPassed = nowMs >= targetMs;
+  const diff = Math.abs(targetMs - nowMs);
   const totalSeconds = Math.floor(diff / 1000);
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
@@ -40,6 +42,7 @@ function computeCountdown(targetMs: number, nowMs: number): CountdownParts {
   const seconds = totalSeconds % 60;
 
   return {
+    isPassed,
     days,
     hours: String(hours).padStart(2, "0"),
     minutes: String(minutes).padStart(2, "0"),
@@ -322,8 +325,15 @@ export function HeroMultiClock({
             {formatKoreanYearMonth(activeTargetMs)}
           </p>
           <span className="text-xl sm:text-2xl font-mono font-bold tabular-nums text-primary">
-            D-{countdown.days.toLocaleString("ko-KR")}
+            {countdown.isPassed
+              ? `D+${countdown.days.toLocaleString("ko-KR")}`
+              : `D-${countdown.days.toLocaleString("ko-KR")}`}
           </span>
+          {countdown.isPassed && (
+            <span className="text-xs font-semibold text-primary">
+              임계 구간 진입 (경과)
+            </span>
+          )}
         </div>
 
         {/* Hairline-Separated Live Countdown Numerals */}

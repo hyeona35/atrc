@@ -116,10 +116,10 @@ export interface LabScoreboardEntry {
 }
 
 /**
- * Deterministic SSR/Client baseline timestamp: 2026-11-25T09:00:00+09:00
+ * Deterministic SSR/Client baseline timestamp: 2026-12-14T09:00:00+09:00
  * Prevents synchronous Date.now() prerender errors under Next.js 16 cacheComponents: true.
  */
-export const BASELINE_ANCHOR_MS = 1795564800000;
+export const BASELINE_ANCHOR_MS = 1797206400000;
 
 export const ENSEMBLE_CLOCKS: EnsembleClockSpec[] = [
   {
@@ -964,6 +964,15 @@ export const AUDIT_CHANGELOG: AuditChangelogItem[] = [
     clockImpact: "수동 배포 없이 최신 모델·평가·예측시장 자동 반영",
     detail:
       "OpenAI, Anthropic, Google DeepMind, Mistral AI, METR, Hugging Face Papers, arXiv, GitHub OSS, OpenRouter 및 Polymarket 공공 데이터를 실시간 수집해 한국어 요약으로 정규화합니다.",
+  },
+  {
+    id: "chg-2026-12-observatory",
+    date: "2026-12-14",
+    type: "methodology_updates",
+    title: "2026년 12월 기준선 갱신 · 연구 메모/태그 · 로컬 GPU ROI 및 OPML 2.0 도입",
+    clockImpact: "Seed RSI 가속 시나리오 임계 구간 진입 표기 및 로컬 추론 경제성 정량화",
+    detail:
+      "4단계 임계 달성도 체크리스트, 브라우저 관측 이력 장부, 통합 저장함 개인 연구 메모·태그 분류, 로컬 GPU vs 클라우드 API 손익분기 계산기, OPML 2.0 RSS 구독 내보내기 기능을 통합했습니다.",
   },
   {
     id: "chg-tier-research",

@@ -1,10 +1,10 @@
 # ATRC (AI 시그널 · 특이점 관측소)
 
-> ATRC는 실시간 글로벌 AI 시그널 자동 수집·온디바이스 LLM 요약, 주요 인물 X(트위터) 타임라인 모아보기, Seed RSI·AGI·ASI 중위 도달 예측 시계 및 거시경제 전환 지표를 관측하는 한국어 인텔리전스 관측소입니다.
+> ATRC는 실시간 글로벌 AI 시그널 자동 수집·온디바이스 LLM 요약, 주요 인물 X·Bluesky·블로그 타임라인 모아보기, Seed RSI·AGI·Full RSI·ASI 중위 도달 예측 시계, 로컬 GPU vs 클라우드 API 손익분기 계산기 및 거시경제 전환 지표를 통합 관측하는 한국어 인텔리전스 관측소입니다. (기준선 갱신: 2026-12-14)
 
-## 주요 경로
-- `/`: 관측 요약 (Seed RSI → AGI → Full RSI → ASI 시계, What-If 시뮬레이터, Polymarket AI 예측 시장, 실시간 검증 시그널, 최신 프론티어 모델 레지스트리)
-- `/x-feed`: 개인 X API v2 Bearer Token(HttpOnly 쿠키 저장) 기반 직접 검증 S~D 등급 30인(연구자·평가기관) 타임라인 모아보기 및 키 없는 고급 검색 빌더
+## 주요 경로 및 기능
+- `/`: 관측 요약 (Seed RSI → AGI → Full RSI → ASI 앙상블 시계, What-If 시뮬레이터, 내 예측 비교, 4단계 임계 달성도 체크리스트, Polymarket AI 예측 시장, AI 지능 발전 속도 그래프, 실시간 검증 시그널, 프론티어 모델 레지스트리, 로컬 GPU vs 클라우드 API 손익분기 계산기, 직군별 AI 노출 진단기, 통합 저장함 개인 연구 메모·태그·검색, OPML 2.0 RSS 구독 내보내기)
+- `/x-feed`: API 키 없는 X 공개·Bluesky·1차 블로그 자동 수집 및 선택적 X API v2 Bearer Token(HttpOnly 쿠키) 기반 검증 S~D 등급 30인 타임라인 + 사용자 커스텀 피드 관리
 - `/api/live-intel`: OpenAI, Anthropic, Google DeepMind, Mistral AI, METR, Hugging Face, arXiv, Hacker News, GitHub OSS, OpenRouter, Polymarket AI 실시간 집계 JSON API
 - `/api/summarize`: 원문 초록 한국어 2문장 정제 요약 API
-- `/feed.xml`: 실시간 검증 시그널 한국어 RSS 2.0 피드
+- `/feed.xml` · `/rss.xml`: 실시간 검증 시그널 한국어 RSS 2.0 피드
