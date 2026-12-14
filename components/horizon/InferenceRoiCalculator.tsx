@@ -258,7 +258,7 @@ export function InferenceRoiCalculator({
               step={5}
               value={monthlyMillionTokens}
               onChange={(e) => setMonthlyMillionTokens(Number(e.target.value))}
-              className="range range-primary range-sm w-full"
+              className="range range-primary range-sm w-full min-h-11 py-3"
             />
             <div className="flex flex-wrap gap-1.5">
               {VOLUME_PRESETS.map((p) => (
@@ -269,7 +269,7 @@ export function InferenceRoiCalculator({
                     triggerHaptic("light");
                     setMonthlyMillionTokens(p.value);
                   }}
-                  className={`min-h-9 px-2.5 rounded-xl text-[11px] font-mono font-semibold border transition-colors pst-press ${
+                  className={`min-h-11 px-3 rounded-xl text-xs font-mono font-semibold border transition-colors pst-press ${
                     monthlyMillionTokens === p.value
                       ? "bg-primary text-primary-content border-primary"
                       : "border-base-content/12 text-base-content/75 hover:text-base-content"
@@ -302,7 +302,7 @@ export function InferenceRoiCalculator({
               step={0.1}
               value={apiBlendedPrice}
               onChange={(e) => setApiBlendedPrice(Number(e.target.value))}
-              className="range range-secondary range-sm w-full"
+              className="range range-secondary range-sm w-full min-h-11 py-3"
             />
             <div className="flex flex-wrap gap-1.5">
               {API_PRICE_PRESETS.map((p) => (
@@ -313,7 +313,7 @@ export function InferenceRoiCalculator({
                     triggerHaptic("light");
                     setApiBlendedPrice(p.value);
                   }}
-                  className={`min-h-9 px-2.5 rounded-xl text-[11px] font-mono font-semibold border transition-colors pst-press ${
+                  className={`min-h-11 px-3 rounded-xl text-xs font-mono font-semibold border transition-colors pst-press ${
                     Math.abs(apiBlendedPrice - p.value) < 0.05
                       ? "bg-secondary text-secondary-content border-secondary"
                       : "border-base-content/12 text-base-content/75 hover:text-base-content"
@@ -346,7 +346,7 @@ export function InferenceRoiCalculator({
               step={0.01}
               value={electricityRate}
               onChange={(e) => setElectricityRate(Number(e.target.value))}
-              className="range range-sm w-full"
+              className="range range-sm w-full min-h-11 py-3"
             />
             <div className="flex items-center gap-1.5">
               {([24, 36] as const).map((m) => (
@@ -358,7 +358,7 @@ export function InferenceRoiCalculator({
                     triggerHaptic("light");
                     setAmortMonths(m);
                   }}
-                  className={`min-h-9 px-3 rounded-xl text-[11px] font-semibold border transition-colors pst-press ${
+                  className={`min-h-11 px-3.5 rounded-xl text-xs font-semibold border transition-colors pst-press ${
                     amortMonths === m
                       ? "bg-base-content text-base-100 border-base-content"
                       : "border-base-content/12 text-base-content/75 hover:text-base-content"

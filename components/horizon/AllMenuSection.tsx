@@ -908,7 +908,7 @@ export function AllMenuSection({
                                               : tag
                                           );
                                         }}
-                                        className="min-h-8 px-2.5 rounded-xl bg-primary/10 text-[11px] font-mono font-semibold text-primary hover:bg-primary/20 transition-colors pst-press"
+                                        className="min-h-11 px-3 rounded-xl bg-primary/10 text-xs font-mono font-semibold text-primary hover:bg-primary/20 transition-colors pst-press"
                                       >
                                         #{tag}
                                       </button>
@@ -1066,7 +1066,7 @@ export function AllMenuSection({
                                               : tag
                                           );
                                         }}
-                                        className="min-h-8 px-2.5 rounded-xl bg-primary/10 text-[11px] font-mono font-semibold text-primary hover:bg-primary/20 transition-colors pst-press"
+                                        className="min-h-11 px-3 rounded-xl bg-primary/10 text-xs font-mono font-semibold text-primary hover:bg-primary/20 transition-colors pst-press"
                                       >
                                         #{tag}
                                       </button>
@@ -1219,7 +1219,7 @@ export function AllMenuSection({
                                               : tag
                                           );
                                         }}
-                                        className="min-h-8 px-2.5 rounded-xl bg-primary/10 text-[11px] font-mono font-semibold text-primary hover:bg-primary/20 transition-colors pst-press"
+                                        className="min-h-11 px-3 rounded-xl bg-primary/10 text-xs font-mono font-semibold text-primary hover:bg-primary/20 transition-colors pst-press"
                                       >
                                         #{tag}
                                       </button>
