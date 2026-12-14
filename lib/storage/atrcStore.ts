@@ -1,5 +1,8 @@
 import type { InfluencerTier } from "@/lib/data/eventHorizonData";
-import { ENSEMBLE_CLOCKS } from "@/lib/data/eventHorizonData";
+import {
+  ENSEMBLE_CLOCKS,
+  INFLUENCER_ACCOUNTS,
+} from "@/lib/data/eventHorizonData";
 import type {
   LiveFrontierModel,
   LiveIntelPayload,
@@ -1277,3 +1280,121 @@ export function restoreAtrcBackupPayload(payload: AtrcBackupPayload): void {
   }
   emitStoreChange();
 }
+
+// ---------- OPML 2.0 RSS Subscription Export ----------
+
+const OFFICIAL_RSS_FEEDS: Array<{ title: string; xmlUrl: string; htmlUrl: string }> = [
+  {
+    title: "ATRC Observatory RSS Feed",
+    xmlUrl: "https://atrc.hyeona3.com/feed.xml",
+    htmlUrl: "https://atrc.hyeona3.com",
+  },
+  {
+    title: "OpenAI News",
+    xmlUrl: "https://openai.com/news/rss.xml",
+    htmlUrl: "https://openai.com/news",
+  },
+  {
+    title: "Google DeepMind Blog",
+    xmlUrl: "https://deepmind.google/blog/rss.xml",
+    htmlUrl: "https://deepmind.google/blog",
+  },
+  {
+    title: "Hugging Face Blog",
+    xmlUrl: "https://huggingface.co/blog/feed.xml",
+    htmlUrl: "https://huggingface.co/blog",
+  },
+  {
+    title: "METR Research Blog",
+    xmlUrl: "https://metr.org/blog/rss.xml",
+    htmlUrl: "https://metr.org/blog",
+  },
+  {
+    title: "arXiv cs.AI",
+    xmlUrl: "https://rss.arxiv.org/rss/cs.AI",
+    htmlUrl: "https://arxiv.org/list/cs.AI/recent",
+  },
+  {
+    title: "arXiv cs.LG",
+    xmlUrl: "https://rss.arxiv.org/rss/cs.LG",
+    htmlUrl: "https://arxiv.org/list/cs.LG/recent",
+  },
+];
+
+function escapeXmlAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+export function generateAtrcOpmlXml(customFeeds: CustomFeedSource[] = []): {
+  xml: string;
+  totalFeeds: number;
+} {
+  const created = new Date().toUTCString();
+  const researcherFeeds = INFLUENCER_ACCOUNTS.filter(
+    (a): a is typeof a & { rssFeedUrl: string } =>
+      typeof a.rssFeedUrl === "string" && a.rssFeedUrl.startsWith("https://")
+  );
+  const customRssFeeds = customFeeds.filter(
+    (f) => f.kind === "rss" && f.value.startsWith("https://")
+  );
+
+  const lines: string[] = [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<opml version="2.0">`,
+    `  <head>`,
+    `    <title>ATRC AI Observatory RSS Subscriptions</title>`,
+    `    <dateCreated>${escapeXmlAttr(created)}</dateCreated>`,
+    `  </head>`,
+    `  <body>`,
+    `    <outline text="ATRC 공식 연구소 · 평가 피드" title="ATRC 공식 연구소 · 평가 피드">`,
+  ];
+
+  for (const feed of OFFICIAL_RSS_FEEDS) {
+    lines.push(
+      `      <outline type="rss" text="${escapeXmlAttr(feed.title)}" title="${escapeXmlAttr(feed.title)}" xmlUrl="${escapeXmlAttr(feed.xmlUrl)}" htmlUrl="${escapeXmlAttr(feed.htmlUrl)}" />`
+    );
+  }
+  lines.push(`    </outline>`);
+
+  if (researcherFeeds.length > 0) {
+    lines.push(
+      `    <outline text="검증 AI 연구자 · 빌더 피드 (S~D)" title="검증 AI 연구자 · 빌더 피드 (S~D)">`
+    );
+    for (const acc of researcherFeeds) {
+      const label = `[${acc.tier}] ${acc.displayName} (${acc.affiliation})`;
+      lines.push(
+        `      <outline type="rss" text="${escapeXmlAttr(label)}" title="${escapeXmlAttr(label)}" xmlUrl="${escapeXmlAttr(acc.rssFeedUrl)}" />`
+      );
+    }
+    lines.push(`    </outline>`);
+  }
+
+  if (customRssFeeds.length > 0) {
+    lines.push(
+      `    <outline text="내 커스텀 RSS 피드" title="내 커스텀 RSS 피드">`
+    );
+    for (const feed of customRssFeeds) {
+      lines.push(
+        `      <outline type="rss" text="${escapeXmlAttr(feed.label)}" title="${escapeXmlAttr(feed.label)}" xmlUrl="${escapeXmlAttr(feed.value)}" />`
+      );
+    }
+    lines.push(`    </outline>`);
+  }
+
+  lines.push(`  </body>`);
+  lines.push(`</opml>`);
+
+  return {
+    xml: lines.join("\n"),
+    totalFeeds:
+      OFFICIAL_RSS_FEEDS.length +
+      researcherFeeds.length +
+      customRssFeeds.length,
+  };
+}
+

@@ -5,6 +5,7 @@ import type { LiveSignalItem, PredictionMarketItem } from "@/lib/server/liveInte
 import {
   ATRC_STORE_EVENT,
   buildAtrcBackupPayload,
+  generateAtrcOpmlXml,
   generateMorningBriefingMarkdown,
   markSignalsAsSeen,
   parseAtrcBackupJson,
@@ -516,6 +517,28 @@ export function AllMenuSection({
     showToast({
       title: "설정 JSON 백업 완료",
       description: `저장함 ${totalSavedCount}건 · 커스텀 피드 ${customFeeds.length}건 · 내 예측이 백업되었습니다.`,
+      variant: "success",
+    });
+  };
+
+  const handleExportOpml = () => {
+    triggerHaptic("light");
+    const today = new Date().toISOString().slice(0, 10);
+    const { xml, totalFeeds } = generateAtrcOpmlXml(customFeeds);
+    const blob = new Blob([xml], {
+      type: "text/x-opml+xml;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `atrc-rss-subscriptions-${today}.opml`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast({
+      title: "OPML 2.0 구독 목록 내보내기 완료",
+      description: `공식 랩·연구자·커스텀 피드 총 ${totalFeeds}종을 OPML 파일로 저장했습니다.`,
       variant: "success",
     });
   };
@@ -1523,6 +1546,40 @@ export function AllMenuSection({
                 className="sr-only"
                 aria-label="ATRC JSON 백업 파일 선택"
               />
+            </div>
+          </div>
+
+          {/* OPML 2.0 RSS Subscription Export */}
+          <div className="space-y-3 pt-4 border-t border-base-content/10">
+            <div className="space-y-1">
+              <h3 className="text-base font-bold text-base-content">
+                RSS 리더용 구독 목록 내보내기 (OPML 2.0)
+              </h3>
+              <p
+                className="text-xs leading-relaxed"
+                style={{ color: "var(--label-secondary)" }}
+              >
+                ATRC 공식 AI 연구소·평가기관 피드, 검증된 S~D 등급 연구자 블로그 RSS 및 내가 추가한 커스텀 RSS 피드를 표준 OPML 2.0 파일로 묶어 Feedly·Inoreader·NetNewsWire 등에 한 번에 등록할 수 있습니다.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleExportOpml}
+                className="min-h-11 px-4 rounded-2xl text-xs font-semibold inline-flex items-center gap-2 border border-base-content/15 text-base-content hover:bg-base-content/5 pst-press"
+              >
+                <IconDownload className="w-4 h-4" />
+                <span>OPML 2.0 파일 다운로드 (.opml)</span>
+              </button>
+              <a
+                href="/feed.xml"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-11 px-3.5 rounded-2xl text-xs font-semibold inline-flex items-center gap-1.5 text-base-content/75 hover:text-base-content hover:bg-base-content/5 pst-press"
+              >
+                <IconExternalLink className="w-3.5 h-3.5" />
+                <span>ATRC 자체 RSS 피드 열기</span>
+              </a>
             </div>
           </div>
 
