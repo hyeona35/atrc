@@ -300,15 +300,78 @@ async function translateTextToKorean(text: string): Promise<string | null> {
   }
 }
 
-export async function summarizeTextServerSide(
-  title: string,
-  body: string
-): Promise<{ titleKo: string; summaryKo: string; engine: string }> {
-  const distilledBody = distillTwoSentences(body, 320);
+const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";
+const OLLAMA_COOLDOWN_MS = 60_000;
 
-  // 1. Optional Local Ollama Server (if running on host)
+let ollamaCooldownUntil = 0;
+let ollamaCooldownEndpoint: string | null = null;
+let ollamaVerifiedEndpoint: string | null = null;
+let ollamaInFlightProbe: Promise<boolean> | null = null;
+let ollamaInFlightEndpoint: string | null = null;
+
+function resolveOllamaGenerateUrl(): string | null {
+  const configuredBaseUrl = process.env.OLLAMA_BASE_URL?.trim();
+  if (configuredBaseUrl) {
+    return `${configuredBaseUrl.replace(/\/+$/, "")}/api/generate`;
+  }
+  if (process.env.ENABLE_LOCAL_OLLAMA?.trim() === "1") {
+    return `${DEFAULT_OLLAMA_BASE_URL}/api/generate`;
+  }
+  return null;
+}
+
+function isOllamaInCooldown(endpoint: string, now: number): boolean {
+  return ollamaCooldownEndpoint === endpoint && now < ollamaCooldownUntil;
+}
+
+function recordOllamaFailure(endpoint: string): void {
+  ollamaCooldownEndpoint = endpoint;
+  ollamaCooldownUntil = Date.now() + OLLAMA_COOLDOWN_MS;
+  if (ollamaVerifiedEndpoint === endpoint) {
+    ollamaVerifiedEndpoint = null;
+  }
+}
+
+function recordOllamaSuccess(endpoint: string): void {
+  if (ollamaCooldownEndpoint === endpoint) {
+    ollamaCooldownUntil = 0;
+    ollamaCooldownEndpoint = null;
+  }
+  ollamaVerifiedEndpoint = endpoint;
+}
+
+async function trySummarizeWithOllama(
+  endpoint: string,
+  title: string,
+  distilledBody: string
+): Promise<{ titleKo: string; summaryKo: string; engine: string } | null> {
+  if (isOllamaInCooldown(endpoint, Date.now())) {
+    return null;
+  }
+
+  let isProbeLeader = false;
+  const probeDeferred: { resolve?: (ok: boolean) => void } = {};
+
+  if (ollamaVerifiedEndpoint !== endpoint) {
+    if (ollamaInFlightProbe && ollamaInFlightEndpoint === endpoint) {
+      const probeSucceeded = await ollamaInFlightProbe;
+      if (!probeSucceeded || isOllamaInCooldown(endpoint, Date.now())) {
+        return null;
+      }
+    } else if (!ollamaInFlightProbe) {
+      isProbeLeader = true;
+      ollamaInFlightEndpoint = endpoint;
+      ollamaInFlightProbe = new Promise<boolean>((resolve) => {
+        probeDeferred.resolve = resolve;
+      });
+    }
+  }
+
+  let ollamaRes: Response | null = null;
+  let probeSucceeded = false;
+
   try {
-    const ollamaRes = await fetch("http://127.0.0.1:11434/api/generate", {
+    ollamaRes = await fetch(endpoint, {
       method: "POST",
       signal: AbortSignal.timeout(1400),
       headers: { "Content-Type": "application/json" },
@@ -318,22 +381,64 @@ export async function summarizeTextServerSide(
         prompt: `다음 AI 기술 소식의 제목과 내용을 과장 없이 담백한 한국어 2문장으로 요약하라. JSON {"titleKo":"...","summaryKo":"..."} 형식으로만 응답하라.\n제목: ${title}\n내용: ${distilledBody}`,
       }),
     });
+
     if (ollamaRes.ok) {
-      const data = (await ollamaRes.json()) as { response?: string };
-      const match = data.response?.match(/\{[\s\S]*\}/);
-      if (match) {
-        const parsed = JSON.parse(match[0]) as { titleKo?: string; summaryKo?: string };
-        if (parsed.titleKo && parsed.summaryKo) {
-          return {
-            titleKo: parsed.titleKo.trim(),
-            summaryKo: parsed.summaryKo.trim(),
-            engine: "Local Ollama",
-          };
-        }
+      recordOllamaSuccess(endpoint);
+      probeSucceeded = true;
+    } else {
+      recordOllamaFailure(endpoint);
+    }
+  } catch {
+    recordOllamaFailure(endpoint);
+  } finally {
+    if (isProbeLeader) {
+      ollamaInFlightProbe = null;
+      ollamaInFlightEndpoint = null;
+      probeDeferred.resolve?.(probeSucceeded);
+    }
+  }
+
+  if (!ollamaRes?.ok) {
+    return null;
+  }
+
+  try {
+    const data = (await ollamaRes.json()) as { response?: string };
+    const match = data.response?.match(/\{[\s\S]*\}/);
+    if (match) {
+      const parsed = JSON.parse(match[0]) as { titleKo?: string; summaryKo?: string };
+      if (parsed.titleKo && parsed.summaryKo) {
+        return {
+          titleKo: parsed.titleKo.trim(),
+          summaryKo: parsed.summaryKo.trim(),
+          engine: "Local Ollama",
+        };
       }
     }
   } catch {
-    // Ollama not running locally; proceed cleanly
+    // Malformed Ollama response; fall through cleanly
+  }
+
+  return null;
+}
+
+export async function summarizeTextServerSide(
+  title: string,
+  body: string
+): Promise<{ titleKo: string; summaryKo: string; engine: string }> {
+  const distilledBody = distillTwoSentences(body, 320);
+
+  // 1. Optional Local Ollama Server (explicit env opt-in with failure cooldown)
+  const ollamaEndpoint = resolveOllamaGenerateUrl();
+  if (ollamaEndpoint) {
+    const ollamaSummary = await trySummarizeWithOllama(
+      ollamaEndpoint,
+      title,
+      distilledBody
+    );
+    if (ollamaSummary) {
+      return ollamaSummary;
+    }
   }
 
   // 2. Optional Gemini API Key if provided in environment
