@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
-import dns from "dns/promises";
-import net from "net";
 import type { InfluencerTier } from "@/lib/data/eventHorizonData";
 import { summarizeTextServerSide } from "@/lib/server/liveIntel";
+import { safeFetchText } from "@/lib/server/safeHttpsFetch";
 import type { XTimelineItem } from "@/app/api/x-feed/route";
 
 interface CustomSourceRequest {
@@ -43,7 +42,6 @@ interface SyndicationTweetObj {
 
 const VALID_TIERS = new Set<InfluencerTier>(["S", "A", "B", "C", "D"]);
 const MAX_SOURCES = 10;
-const MAX_BODY_BYTES = 250_000;
 
 const customFeedCache = new Map<
   string,
@@ -53,119 +51,6 @@ const customSummaryCache = new Map<
   string,
   { summaryKo: string; engine: string }
 >();
-
-function isPrivateOrDisallowedIpv4(ip: string): boolean {
-  const parts = ip.split(".").map((p) => Number.parseInt(p, 10));
-  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
-    return true;
-  }
-  const [a, b] = parts as [number, number, number, number];
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 169 && b === 254) return true; // link-local / AWS-GCP metadata
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
-  if (a === 198 && (b === 18 || b === 19)) return true; // benchmark range
-  if (a >= 224) return true; // multicast / reserved
-  return false;
-}
-
-function isPrivateOrDisallowedIp(address: string): boolean {
-  const ipVersion = net.isIP(address);
-  if (ipVersion === 4) {
-    return isPrivateOrDisallowedIpv4(address);
-  }
-  if (ipVersion === 6) {
-    const lower = address.toLowerCase();
-    if (lower === "::1" || lower === "::") return true;
-    if (lower.startsWith("fc") || lower.startsWith("fd")) return true; // ULA fc00::/7
-    if (/^fe[89ab]/.test(lower)) return true; // link-local fe80::/10
-    if (lower.startsWith("::ffff:")) {
-      const mapped = lower.slice(7);
-      if (net.isIP(mapped) === 4) return isPrivateOrDisallowedIpv4(mapped);
-    }
-    return false;
-  }
-  return true;
-}
-
-async function assertSafePublicHttpsUrl(rawUrl: string): Promise<URL> {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new Error("유효하지 않은 URL입니다.");
-  }
-
-  if (parsed.protocol !== "https:") {
-    throw new Error("보안을 위해 HTTPS URL만 허용됩니다.");
-  }
-  if (parsed.username || parsed.password) {
-    throw new Error("인증 정보가 포함된 URL은 허용되지 않습니다.");
-  }
-  if (parsed.port && parsed.port !== "443") {
-    throw new Error("표준 HTTPS(443) 포트만 허용됩니다.");
-  }
-
-  const host = parsed.hostname.toLowerCase();
-  if (
-    !host ||
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    host.endsWith(".local") ||
-    host.endsWith(".internal") ||
-    net.isIP(host) !== 0
-  ) {
-    throw new Error("공인 도메인 주소만 허용됩니다.");
-  }
-
-  const resolved = await dns.lookup(host, { all: true });
-  if (!resolved || resolved.length === 0) {
-    throw new Error("도메인 DNS 조회에 실패했습니다.");
-  }
-  for (const rec of resolved) {
-    if (isPrivateOrDisallowedIp(rec.address)) {
-      throw new Error("내부 네트워크 또는 비공개 IP 주소는 차단됩니다.");
-    }
-  }
-
-  return parsed;
-}
-
-async function safeFetchText(rawUrl: string, accept: string): Promise<string> {
-  let currentUrl = (await assertSafePublicHttpsUrl(rawUrl)).toString();
-
-  for (let hop = 0; hop <= 2; hop += 1) {
-    const res = await fetch(currentUrl, {
-      headers: {
-        Accept: accept,
-        "User-Agent": "ATRCObservatory/1.0 (+https://atrc.vercel.app)",
-      },
-      redirect: "manual",
-      cache: "no-store",
-      signal: AbortSignal.timeout(4500),
-    });
-
-    if (res.status >= 300 && res.status < 400) {
-      const loc = res.headers.get("location");
-      if (!loc || hop === 2) {
-        throw new Error("리다이렉트 한도를 초과했습니다.");
-      }
-      const nextUrl = new URL(loc, currentUrl).toString();
-      currentUrl = (await assertSafePublicHttpsUrl(nextUrl)).toString();
-      continue;
-    }
-
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-
-    const text = await res.text();
-    return text.slice(0, MAX_BODY_BYTES);
-  }
-
-  throw new Error("응답을 가져오지 못했습니다.");
-}
 
 function decodeHtmlEntities(raw: string): string {
   return raw
