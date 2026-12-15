@@ -68,8 +68,53 @@ interface RawSignalCandidate {
 }
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const TRANSLATION_CACHE_MAX_ENTRIES = 500;
+
+class BoundedLruCache<K, V> {
+  private readonly maxEntries: number;
+  private readonly map = new Map<K, V>();
+
+  constructor(maxEntries: number) {
+    this.maxEntries = maxEntries;
+  }
+
+  get size(): number {
+    return this.map.size;
+  }
+
+  get(key: K): V | undefined {
+    if (!this.map.has(key)) return undefined;
+    const value = this.map.get(key) as V;
+    this.map.delete(key);
+    this.map.set(key, value);
+    return value;
+  }
+
+  set(key: K, value: V): void {
+    if (this.maxEntries <= 0) return;
+    if (this.map.has(key)) {
+      this.map.delete(key);
+    } else if (this.map.size >= this.maxEntries) {
+      const oldestKey = this.map.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.map.delete(oldestKey);
+      }
+    }
+    this.map.set(key, value);
+  }
+}
+
 let cachedPayload: { expiresAt: number; data: LiveIntelPayload } | null = null;
-const translationCache = new Map<string, { titleKo: string; summaryKo: string; engine: string }>();
+let inFlightRefresh: Promise<LiveIntelPayload> | null = null;
+let inFlightForceRefresh: Promise<LiveIntelPayload> | null = null;
+const translationCache = new BoundedLruCache<
+  string,
+  { titleKo: string; summaryKo: string; engine: string }
+>(TRANSLATION_CACHE_MAX_ENTRIES);
+
+function getPolymarketTitleCacheKey(titleOriginal: string): string {
+  return `poly:${titleOriginal.toLowerCase().replace(/\s+/g, " ").trim()}`;
+}
 
 function decodeEntities(raw: string): string {
   return raw
@@ -466,7 +511,21 @@ async function parsePolymarketMarkets(rawEvents: PolymarketRawEvent[]): Promise<
       const prices = JSON.parse(m0.outcomePrices!) as string[];
       const yesProb = Math.round(Number.parseFloat(prices[0] ?? "0") * 1000) / 10;
       const titleOriginal = ev.title!.trim();
-      const titleKo = (await translateTextToKorean(titleOriginal)) ?? titleOriginal;
+      const cacheKey = getPolymarketTitleCacheKey(titleOriginal);
+      let titleKo = translationCache.get(cacheKey)?.titleKo;
+      if (!titleKo) {
+        const translated = await translateTextToKorean(titleOriginal);
+        if (translated) {
+          translationCache.set(cacheKey, {
+            titleKo: translated,
+            summaryKo: "",
+            engine: "translate",
+          });
+          titleKo = translated;
+        } else {
+          titleKo = titleOriginal;
+        }
+      }
 
       return {
         id: `poly-${ev.id ?? ev.slug}`,
@@ -501,15 +560,45 @@ function buildDailyDigestKo(signals: LiveSignalItem[], markets: PredictionMarket
 export async function fetchLiveIntelligence(
   forceRefresh = false
 ): Promise<LiveIntelPayload> {
+  if (forceRefresh) {
+    if (inFlightForceRefresh) {
+      return inFlightForceRefresh;
+    }
+    const promise = executeLiveIntelligenceRefresh().finally(() => {
+      if (inFlightForceRefresh === promise) {
+        inFlightForceRefresh = null;
+      }
+    });
+    inFlightForceRefresh = promise;
+    return promise;
+  }
+
   const now = Date.now();
-  if (!forceRefresh && cachedPayload && cachedPayload.expiresAt > now) {
+  if (cachedPayload && cachedPayload.expiresAt > now) {
     return cachedPayload.data;
   }
 
+  if (inFlightRefresh) {
+    return inFlightRefresh;
+  }
+  if (inFlightForceRefresh) {
+    return inFlightForceRefresh;
+  }
+
+  const promise = executeLiveIntelligenceRefresh().finally(() => {
+    if (inFlightRefresh === promise) {
+      inFlightRefresh = null;
+    }
+  });
+  inFlightRefresh = promise;
+  return promise;
+}
+
+async function executeLiveIntelligenceRefresh(): Promise<LiveIntelPayload> {
+  const now = Date.now();
   const activeSources: string[] = [];
   const rawCandidates: RawSignalCandidate[] = [];
   let liveModels: LiveFrontierModel[] = [];
-  let predictionMarkets: PredictionMarketItem[] = [];
   let reasoningPaperRatio = 46;
 
   const [
@@ -788,16 +877,14 @@ export async function fetchLiveIntelligence(
   if (polymarketTagRes.status === "fulfilled" && Array.isArray(polymarketTagRes.value)) {
     combinedPolyEvents.push(...(polymarketTagRes.value as PolymarketRawEvent[]));
   }
+
+  const dedupPoly: PolymarketRawEvent[] = [];
   if (combinedPolyEvents.length > 0) {
     const seenPolySlugs = new Set<string>();
-    const dedupPoly = combinedPolyEvents.filter((ev) => {
-      if (!ev.slug || seenPolySlugs.has(ev.slug)) return false;
+    for (const ev of combinedPolyEvents) {
+      if (!ev.slug || seenPolySlugs.has(ev.slug)) continue;
       seenPolySlugs.add(ev.slug);
-      return true;
-    });
-    predictionMarkets = await parsePolymarketMarkets(dedupPoly);
-    if (predictionMarkets.length > 0) {
-      activeSources.push("Polymarket AI");
+      dedupPoly.push(ev);
     }
   }
 
@@ -816,37 +903,49 @@ export async function fetchLiveIntelligence(
     })
     .slice(0, 24);
 
-  // Translate & summarize in parallel with caching
-  const signals: LiveSignalItem[] = await Promise.all(
-    uniqueCandidates.map(async (item) => {
-      let localized = translationCache.get(item.id);
-      if (!localized) {
-        localized = await summarizeTextServerSide(
-          item.titleOriginal,
-          item.summaryOriginal
-        );
-        translationCache.set(item.id, localized);
-      }
+  // Run Polymarket title translations and signal summarization/translations concurrently
+  const [predictionMarkets, signals]: [PredictionMarketItem[], LiveSignalItem[]] =
+    await Promise.all([
+      dedupPoly.length > 0
+        ? parsePolymarketMarkets(dedupPoly)
+        : Promise.resolve<PredictionMarketItem[]>([]),
+      Promise.all(
+        uniqueCandidates.map(async (item) => {
+          let localized = translationCache.get(item.id);
+          if (!localized) {
+            localized = await summarizeTextServerSide(
+              item.titleOriginal,
+              item.summaryOriginal
+            );
+            if (localized.engine !== "원문 발췌") {
+              translationCache.set(item.id, localized);
+            }
+          }
 
-      const { signalGrade, isHypeWarning } = classifySignal(item);
+          const { signalGrade, isHypeWarning } = classifySignal(item);
 
-      return {
-        id: item.id,
-        sourceName: item.sourceName,
-        sourceKind: item.sourceKind,
-        signalGrade,
-        isHypeWarning,
-        publishedIso: item.publishedIso,
-        titleOriginal: item.titleOriginal,
-        titleKo: localized.titleKo,
-        summaryOriginal: item.summaryOriginal,
-        summaryKo: localized.summaryKo,
-        url: item.url,
-        metricsLabel: item.metricsLabel,
-        summarizedBy: localized.engine,
-      };
-    })
-  );
+          return {
+            id: item.id,
+            sourceName: item.sourceName,
+            sourceKind: item.sourceKind,
+            signalGrade,
+            isHypeWarning,
+            publishedIso: item.publishedIso,
+            titleOriginal: item.titleOriginal,
+            titleKo: localized.titleKo,
+            summaryOriginal: item.summaryOriginal,
+            summaryKo: localized.summaryKo,
+            url: item.url,
+            metricsLabel: item.metricsLabel,
+            summarizedBy: localized.engine,
+          };
+        })
+      ),
+    ]);
+
+  if (predictionMarkets.length > 0) {
+    activeSources.push("Polymarket AI");
+  }
 
   const payload: LiveIntelPayload = {
     updatedAtIso: new Date(now).toISOString(),
