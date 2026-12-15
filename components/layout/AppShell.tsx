@@ -740,16 +740,14 @@ export function AppShell({
       />
 
       {/* 4. Power-User Command Menu Dialog (⌘K) per Requirement 31 */}
-      {isCommandMenuOpen && (
-        <CommandMenu
-          isOpen={isCommandMenuOpen}
-          onClose={() => setIsCommandMenuOpen(false)}
-          onSelectSection={onSelectSection}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          customItems={commandItems}
-        />
-      )}
+      <CommandMenu
+        isOpen={isCommandMenuOpen}
+        onClose={() => setIsCommandMenuOpen(false)}
+        onSelectSection={onSelectSection}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        customItems={commandItems}
+      />
 
       {/* 5. Real-Time Offline Detection & Background Queueing Banner per Requirement 34 & 35 */}
       <OfflineBanner />

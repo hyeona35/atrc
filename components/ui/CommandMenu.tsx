@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useRef } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   IconSearch,
   IconGrid,
@@ -13,6 +13,7 @@ import {
   IconXMark,
 } from "./icons";
 import { triggerHaptic } from "@/lib/haptics";
+import { ModalShell, type ModalShellHandle } from "./ModalShell";
 
 export interface CommandMenuItem {
   id: string;
@@ -35,7 +36,8 @@ export interface CommandMenuProps {
   customItems?: CommandMenuItem[];
 }
 
-function CommandMenuDialog({
+export function CommandMenu({
+  isOpen,
   onClose,
   onSelectSection,
   theme,
@@ -44,10 +46,33 @@ function CommandMenuDialog({
 }: CommandMenuProps) {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
 
-  useEffect(() => {
-    inputRef.current?.focus();
+  const listboxId = useId();
+  const optionIdPrefix = useId();
+
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
+    if (isOpen) {
+      setQuery("");
+      setSelectedIndex(0);
+    }
+  }
+
+  const modalRef = useRef<ModalShellHandle | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const handleClose = useCallback(() => {
+    void modalRef.current?.close();
+  }, []);
+
+  const handleSelectItem = useCallback((item: CommandMenuItem) => {
+    triggerHaptic("selection");
+    void modalRef.current?.close({ immediate: true });
+    queueMicrotask(() => {
+      item.onSelect();
+    });
   }, []);
 
   const handleQueryChange = (val: string) => {
@@ -102,7 +127,12 @@ function CommandMenuDialog({
     id: "theme-toggle",
     title: theme === "dark" ? "라이트 모드로 전환" : "다크 모드로 전환",
     category: "테마 및 설정",
-    icon: theme === "dark" ? <IconSun className="w-4 h-4" /> : <IconMoon className="w-4 h-4" />,
+    icon:
+      theme === "dark" ? (
+        <IconSun className="w-4 h-4" />
+      ) : (
+        <IconMoon className="w-4 h-4" />
+      ),
     onSelect: () => onToggleTheme(theme !== "dark"),
     keywords: ["theme", "dark", "light", "모드"],
   };
@@ -124,133 +154,166 @@ function CommandMenuDialog({
     })
     .slice(0, trimmed ? 24 : 16);
 
+  const activeIndex =
+    filtered.length > 0 ? Math.min(selectedIndex, filtered.length - 1) : 0;
+  const activeOptionId =
+    filtered.length > 0
+      ? `${optionIdPrefix}-item-${filtered[activeIndex].id}`
+      : undefined;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    itemRefs.current[activeIndex]?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, isOpen]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return;
+
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setSelectedIndex((prev) => (prev + 1) % Math.max(1, filtered.length));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setSelectedIndex((prev) => (prev - 1 + filtered.length) % Math.max(1, filtered.length));
+      setSelectedIndex(
+        (prev) =>
+          (prev - 1 + Math.max(1, filtered.length)) %
+          Math.max(1, filtered.length)
+      );
     } else if (e.key === "Enter") {
+      if (e.target instanceof HTMLButtonElement) {
+        return;
+      }
       e.preventDefault();
-      const current = filtered[selectedIndex];
+      const current = filtered[activeIndex];
       if (current) {
-        triggerHaptic("selection");
-        current.onSelect();
-        onClose();
+        handleSelectItem(current);
       }
     } else if (e.key === "Escape") {
       e.preventDefault();
-      onClose();
+      handleClose();
     }
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="통합 검색 및 커맨드 메뉴"
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[calc(8vh+var(--safe-top,0px))] sm:pt-[14vh] px-3 sm:px-4 select-none"
+    <ModalShell
+      ref={modalRef}
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel="통합 검색 및 커맨드 메뉴"
+      initialFocusRef={inputRef}
+      dialogClassName="pst-sheet-command select-none"
+      panelClassName="liquid-glass-elevated border border-base-content/15 shadow-2xl sm:max-w-lg"
+      panelProps={{
+        onKeyDown: handleKeyDown,
+      }}
     >
+      {/* Search Input Bar (WAI-ARIA Combobox) */}
       <div
-        className="fixed inset-0 transition-opacity"
-        style={{ backgroundColor: "var(--liquid-glass-dimming)" }}
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      <div
-        onKeyDown={handleKeyDown}
-        className="relative w-full max-w-lg max-h-[calc(82dvh-var(--safe-top,0px)-var(--safe-bottom,0px))] liquid-glass-elevated rounded-3xl shadow-2xl border border-base-content/15 overflow-hidden flex flex-col z-10"
+        className="pst-sheet-header flex items-center gap-2.5 ps-4 pe-1.5 py-1.5 border-b"
+        style={{ borderColor: "var(--separator)" }}
       >
-        {/* Search Input Bar */}
-        <div
-          className="flex items-center gap-2.5 ps-4 pe-1.5 py-1.5 border-b shrink-0"
-          style={{ borderColor: "var(--separator)" }}
+        <IconSearch
+          className="w-5 h-5 text-base-content/50 shrink-0"
+          aria-hidden="true"
+        />
+        <input
+          ref={inputRef}
+          type="text"
+          inputMode="search"
+          role="combobox"
+          aria-label="시그널, 모델, 인물 및 메뉴 통합 검색"
+          aria-expanded={isOpen}
+          aria-autocomplete="list"
+          aria-controls={listboxId}
+          aria-activedescendant={activeOptionId}
+          value={query}
+          onChange={(e) => handleQueryChange(e.target.value)}
+          placeholder="시그널 · 모델 · 인물 · 메뉴 통합 검색…"
+          className="w-full min-h-11 bg-transparent border-0 outline-none p-0 text-sm font-semibold text-base-content placeholder:text-base-content/40 focus:ring-0"
+        />
+        <button
+          type="button"
+          onClick={handleClose}
+          aria-label="통합 검색 닫기"
+          className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl pst-press text-base-content/60 hover:text-base-content hover:bg-base-content/5 cursor-pointer shrink-0"
         >
-          <IconSearch className="w-5 h-5 text-base-content/50 shrink-0" />
-          <input
-            ref={inputRef}
-            type="text"
-            inputMode="search"
-            value={query}
-            onChange={(e) => handleQueryChange(e.target.value)}
-            placeholder="시그널 · 모델 · 인물 · 메뉴 통합 검색…"
-            className="w-full min-h-11 bg-transparent border-0 outline-none p-0 text-sm font-semibold text-base-content placeholder:text-base-content/40 focus:ring-0"
-          />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="통합 검색 닫기"
-            className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-2xl pst-press text-base-content/60 hover:text-base-content hover:bg-base-content/5 cursor-pointer shrink-0"
-          >
-            <IconXMark className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Command Menu Results List */}
-        <div
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2 space-y-1"
-          style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-y" }}
-        >
-          {filtered.length === 0 ? (
-            <div className="py-8 text-center text-xs font-medium text-base-content/50">
-              일치하는 시그널, 모델, 인물 또는 명령이 없습니다
-            </div>
-          ) : (
-            filtered.map((item, idx) => {
-              const isSelected = idx === selectedIndex;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic("selection");
-                    item.onSelect();
-                    onClose();
-                  }}
-                  onMouseEnter={() => setSelectedIndex(idx)}
-                  className={`w-full min-h-11 flex items-center justify-between gap-2 px-3 py-2 rounded-2xl text-start text-xs font-semibold transition-all duration-150 cursor-pointer ${
-                    isSelected
-                      ? "bg-primary/14 text-accent-primary ring-1 ring-primary/30"
-                      : "text-base-content hover:bg-base-content/6"
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <span className="shrink-0">{item.icon}</span>
-                    <span className="min-w-0">
-                      <span className="block truncate">{item.title}</span>
-                      {item.subtitle && (
-                        <span
-                          className="block truncate text-[11px] font-normal opacity-65"
-                        >
-                          {item.subtitle}
-                        </span>
-                      )}
-                    </span>
-                  </span>
-                  <span className="text-[11px] font-normal opacity-60 shrink-0 ps-2">
-                    {item.category}
-                  </span>
-                </button>
-              );
-            })
-          )}
-        </div>
-
-        <div
-          className="px-4 py-2 border-t flex items-center justify-between text-[11px] font-medium opacity-60 shrink-0"
-          style={{ borderColor: "var(--separator)" }}
-        >
-          <span>{trimmed ? `${filtered.length}건 검색됨` : "시그널·모델·인물 이름으로도 검색 가능"}</span>
-          <span>ESC 닫기</span>
-        </div>
+          <IconXMark className="w-4 h-4" aria-hidden="true" />
+        </button>
       </div>
-    </div>
-  );
-}
 
-export function CommandMenu(props: CommandMenuProps) {
-  if (!props.isOpen) return null;
-  return <CommandMenuDialog {...props} />;
+      {/* Command Menu Results List */}
+      <div
+        data-sheet-body=""
+        className="pst-sheet-body p-2 sm:max-h-96"
+      >
+        <div
+          id={listboxId}
+          role="listbox"
+          aria-label="통합 검색 결과"
+          className="space-y-1"
+        >
+          {filtered.map((item, idx) => {
+            const isSelected = idx === activeIndex;
+            const optionId = `${optionIdPrefix}-item-${item.id}`;
+            return (
+              <button
+                key={item.id}
+                id={optionId}
+                ref={(el) => {
+                  itemRefs.current[idx] = el;
+                }}
+                type="button"
+                role="option"
+                tabIndex={-1}
+                aria-selected={isSelected}
+                onClick={() => handleSelectItem(item)}
+                onMouseEnter={() => setSelectedIndex(idx)}
+                className={`w-full min-h-11 flex items-center justify-between gap-2 px-3 py-2 rounded-2xl text-start text-xs font-semibold transition-all duration-150 cursor-pointer ${
+                  isSelected
+                    ? "bg-primary/14 text-accent-primary ring-1 ring-primary/30"
+                    : "text-base-content hover:bg-base-content/6"
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="shrink-0">{item.icon}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate">{item.title}</span>
+                    {item.subtitle && (
+                      <span className="block truncate text-[11px] font-normal opacity-65">
+                        {item.subtitle}
+                      </span>
+                    )}
+                  </span>
+                </span>
+                <span className="text-[11px] font-normal opacity-60 shrink-0 ps-2">
+                  {item.category}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {filtered.length === 0 && (
+          <p
+            role="status"
+            className="py-8 text-center text-xs font-medium text-base-content/50"
+          >
+            일치하는 시그널, 모델, 인물 또는 명령이 없습니다
+          </p>
+        )}
+      </div>
+
+      <div
+        className="pst-sheet-footer px-4 pt-2 border-t flex items-center justify-between text-[11px] font-medium opacity-60"
+        style={{ borderColor: "var(--separator)" }}
+      >
+        <span>
+          {trimmed
+            ? `${filtered.length}건 검색됨`
+            : "시그널·모델·인물 이름으로도 검색 가능"}
+        </span>
+        <span>ESC 닫기</span>
+      </div>
+    </ModalShell>
+  );
 }
