@@ -103,6 +103,7 @@
   --status-warning-text: #8a4b00;
   --status-error-text: #9f1239;
   --status-info-text: #0369a1;
+  --focus-ring: #a8275f;
 
   /* 2C. High-Contrast Solid Interactive Surfaces */
   --surface-primary-solid: #db528d;
@@ -207,6 +208,7 @@
     --status-warning-text: #fde047;
     --status-error-text: #fda4af;
     --status-info-text: #7dd3fc;
+    --focus-ring: #fbcfe8;
     --rating-star-color: #fde047;
 
     --liquid-glass-bg: rgba(28, 24, 38, 0.88);
@@ -255,6 +257,7 @@
   --status-warning-text: #8a4b00;
   --status-error-text: #9f1239;
   --status-info-text: #0369a1;
+  --focus-ring: #a8275f;
   --rating-star-color: #d97706;
 
   --liquid-glass-bg: rgba(255, 255, 255, 0.85);
@@ -300,6 +303,7 @@
   --status-warning-text: #fde047;
   --status-error-text: #fda4af;
   --status-info-text: #7dd3fc;
+  --focus-ring: #fbcfe8;
   --rating-star-color: #fde047;
 
   --liquid-glass-bg: rgba(28, 24, 38, 0.88);
@@ -357,6 +361,19 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+  --scroll-pad-top: calc(5.5rem + var(--safe-top));
+  --scroll-pad-bottom: calc(var(--tabbar-height) + var(--safe-bottom) + 28px);
+}
+
+@media (min-width: 768px) {
+  :root {
+    --scroll-pad-bottom: calc(1.5rem + var(--safe-bottom));
+  }
+}
+
+html {
+  scroll-padding-top: var(--scroll-pad-top);
+  scroll-padding-bottom: var(--scroll-pad-bottom);
 }
 
 .pst-top-safe-shield {

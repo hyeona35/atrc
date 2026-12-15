@@ -4,6 +4,7 @@ import React, { useEffect, useState, useSyncExternalStore } from "react";
 import {
   BottomBar,
   Sidebar,
+  SkipLink,
   type BottomBarItem,
   type SidebarNavItem,
   type CommandMenuItem,
@@ -333,6 +334,8 @@ export function AppShell({
       {/* Safe-area top status bar backdrop shield for edge-to-edge / iOS PWA */}
       <div className="pst-top-safe-shield" aria-hidden="true" />
 
+      <SkipLink />
+
       {/* 1. Tablet & PC (>= md) Fixed Collapsible Liquid Glass Sidebar */}
       <Sidebar
         items={resolvedSidebarItems}
@@ -345,7 +348,9 @@ export function AppShell({
 
       {/* 2. Edge-to-Edge Background Extension Main Content (<main> spans 100vw, 100dvh; uses internal safe-area padding) */}
       <main
-        className="w-full min-h-dvh transition-[padding-inline-start,padding-inline-end] duration-300 ease-out pt-[calc(12px+var(--safe-top,0px))] pb-[calc(var(--tabbar-height)+var(--safe-bottom,0px)+32px)] ps-[calc(16px+var(--safe-left,0px))] pe-[calc(16px+var(--safe-right,0px))] sm:ps-[calc(24px+var(--safe-left,0px))] sm:pe-[calc(24px+var(--safe-right,0px))] md:ps-[calc(var(--active-sidebar-width)+28px+var(--safe-left,0px))] md:pe-[calc(24px+var(--safe-right,0px))]"
+        id="main-content"
+        tabIndex={-1}
+        className="w-full min-h-dvh transition-[padding-inline-start,padding-inline-end] duration-300 ease-out pt-[calc(12px+var(--safe-top,0px))] pb-[calc(var(--tabbar-height)+var(--safe-bottom,0px)+32px)] ps-[calc(16px+var(--safe-left,0px))] pe-[calc(16px+var(--safe-right,0px))] sm:ps-[calc(24px+var(--safe-left,0px))] sm:pe-[calc(24px+var(--safe-right,0px))] md:ps-[calc(var(--active-sidebar-width)+28px+var(--safe-left,0px))] md:pe-[calc(24px+var(--safe-right,0px))] focus:outline-none"
       >
         {minimalHeader ? (
           /* Minimal Non-Sticky Utility Row: scrolls out of view naturally (Back + Dark Mode + Info modal) */
