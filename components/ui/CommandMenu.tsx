@@ -165,7 +165,7 @@ function CommandMenuDialog({
       >
         {/* Search Input Bar */}
         <div
-          className="flex items-center gap-2.5 ps-4 pe-1.5 py-1.5 border-b shrink-0"
+          className="pst-focus-ring-within [--pst-focus-offset:-2px] rounded-t-3xl flex items-center gap-2.5 ps-4 pe-1.5 py-1.5 border-b shrink-0"
           style={{ borderColor: "var(--separator)" }}
         >
           <IconSearch className="w-5 h-5 text-base-content/50 shrink-0" />
