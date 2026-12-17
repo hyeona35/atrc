@@ -7,6 +7,7 @@ import {
   type InfluencerTier,
 } from "@/lib/data/eventHorizonData";
 import { summarizeTextServerSide } from "@/lib/server/liveIntel";
+import { BoundedTtlCache, parseXFeedTier } from "@/lib/server/xFeedCache";
 
 const TOKEN_COOKIE_NAME = "eh_x_bearer_token";
 const HINT_COOKIE_NAME = "eh_x_token_hint";
@@ -166,10 +167,9 @@ interface SyndicationEntry {
   };
 }
 
-const feedCache = new Map<
-  string,
-  { expiresAt: number; payload: XFeedApiResponse }
->();
+const MAX_FEED_CACHE_ENTRIES = 64;
+
+const feedCache = new BoundedTtlCache<XFeedApiResponse>(MAX_FEED_CACHE_ENTRIES);
 const syndicationHandleCache = new Map<
   string,
   { expiresAt: number; posts: RawPostCandidate[] }
@@ -912,7 +912,19 @@ function summarizeActiveChannels(tweets: XTimelineItem[]): {
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const tierFilter = searchParams.get("tier") || "all";
+  const tierFilter = parseXFeedTier(searchParams.get("tier"));
+  if (!tierFilter) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "유효하지 않은 tier 파라미터입니다. (허용값: all, S, A, B, C, D)",
+      },
+      {
+        status: 400,
+        headers: { "Cache-Control": "private, no-store" },
+      }
+    );
+  }
   const forceRefresh = searchParams.get("refresh") === "1";
 
   const cookieStore = await cookies();
@@ -930,15 +942,7 @@ export async function GET(request: Request) {
   }
 
   const now = Date.now();
-  const cacheNamespace = savedToken
-    ? `xapi:${crypto
-        .createHash("sha256")
-        .update(savedToken)
-        .digest("hex")
-        .slice(0, 12)}`
-    : serverProxyKey
-      ? "twio"
-      : "open";
+  const cacheNamespace = serverProxyKey ? "twio" : "open";
   const cacheKey = `${cacheNamespace}:${tierFilter}`;
   const responseHeaders = savedToken
     ? { "Cache-Control": "private, no-store" }
@@ -947,9 +951,13 @@ export async function GET(request: Request) {
           "public, s-maxage=180, stale-while-revalidate=600",
       };
 
-  const cached = feedCache.get(cacheKey);
-  if (!forceRefresh && cached && cached.expiresAt > now) {
-    return NextResponse.json(cached.payload, { headers: responseHeaders });
+  // Skip server-side feedCache for user-supplied bearer token cookies
+  // (their responses are already marked private, no-store).
+  if (!savedToken && !forceRefresh) {
+    const cached = feedCache.get(cacheKey, now);
+    if (cached) {
+      return NextResponse.json(cached, { headers: responseHeaders });
+    }
   }
 
   // 1. Personal X API v2 Cookie Path (Highest Priority if user configured their own key)
@@ -1023,11 +1031,6 @@ export async function GET(request: Request) {
             ? "최근 7일 이내 선택된 등급 인물들의 신규 공개 X 게시물이 없습니다."
             : undefined,
       };
-
-      feedCache.set(cacheKey, {
-        expiresAt: now + 3 * 60 * 1000,
-        payload: responsePayload,
-      });
 
       return NextResponse.json(responsePayload, { headers: responseHeaders });
     }
@@ -1111,10 +1114,7 @@ export async function GET(request: Request) {
       trackedCount: targetAccounts.length,
     };
 
-    feedCache.set(cacheKey, {
-      expiresAt: now + 10 * 60 * 1000,
-      payload: responsePayload,
-    });
+    feedCache.set(cacheKey, responsePayload, 10 * 60 * 1000, now);
 
     return NextResponse.json(responsePayload, { headers: responseHeaders });
   }
@@ -1149,10 +1149,7 @@ export async function GET(request: Request) {
     apiNotice,
   };
 
-  feedCache.set(cacheKey, {
-    expiresAt: now + 5 * 60 * 1000,
-    payload: responsePayload,
-  });
+  feedCache.set(cacheKey, responsePayload, 5 * 60 * 1000, now);
 
   return NextResponse.json(responsePayload, { headers: responseHeaders });
 }
