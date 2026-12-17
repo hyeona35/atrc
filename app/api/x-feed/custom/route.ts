@@ -4,6 +4,10 @@ import dns from "dns/promises";
 import net from "net";
 import type { InfluencerTier } from "@/lib/data/eventHorizonData";
 import { summarizeTextServerSide } from "@/lib/server/liveIntel";
+import {
+  BoundedTtlCache,
+  validateCustomSourceValue,
+} from "@/lib/server/xFeedCache";
 import type { XTimelineItem } from "@/app/api/x-feed/route";
 
 interface CustomSourceRequest {
@@ -44,11 +48,12 @@ interface SyndicationTweetObj {
 const VALID_TIERS = new Set<InfluencerTier>(["S", "A", "B", "C", "D"]);
 const MAX_SOURCES = 10;
 const MAX_BODY_BYTES = 250_000;
+const MAX_CUSTOM_FEED_CACHE_ENTRIES = 200;
+const CUSTOM_FEED_CACHE_TTL_MS = 8 * 60 * 1000;
 
-const customFeedCache = new Map<
-  string,
-  { expiresAt: number; items: XTimelineItem[] }
->();
+const customFeedCache = new BoundedTtlCache<XTimelineItem[]>(
+  MAX_CUSTOM_FEED_CACHE_ENTRIES
+);
 const customSummaryCache = new Map<
   string,
   { summaryKo: string; engine: string }
@@ -534,23 +539,28 @@ export async function POST(request: Request) {
             ? src.id.trim().slice(0, 40)
             : `s-${idx}`;
         const kind = src.kind;
-        const value = typeof src.value === "string" ? src.value.trim() : "";
-        const label =
-          typeof src.label === "string" && src.label.trim()
-            ? src.label.trim().slice(0, 60)
-            : value;
+        const valueCheck = validateCustomSourceValue(src.value);
         const tier: InfluencerTier =
           src.tier && VALID_TIERS.has(src.tier) ? src.tier : "C";
 
-        if (!kind || !["bluesky", "rss", "x"].includes(kind) || !value) {
+        if (!kind || !["bluesky", "rss", "x"].includes(kind)) {
           errors.push({ id, reason: "잘못된 소스 형식" });
           return [] as XTimelineItem[];
         }
+        if (!valueCheck.ok) {
+          errors.push({ id, reason: valueCheck.reason });
+          return [] as XTimelineItem[];
+        }
+        const value = valueCheck.value;
+        const label =
+          typeof src.label === "string" && src.label.trim()
+            ? src.label.trim().slice(0, 60)
+            : value.slice(0, 60);
 
         const cacheKey = `${kind}:${value.toLowerCase()}:${tier}`;
-        const cached = customFeedCache.get(cacheKey);
-        if (!forceRefresh && cached && cached.expiresAt > now) {
-          return cached.items;
+        const cached = customFeedCache.get(cacheKey, now);
+        if (!forceRefresh && cached) {
+          return cached;
         }
 
         try {
@@ -562,16 +572,13 @@ export async function POST(request: Request) {
           } else {
             items = await fetchCustomXSyndication(id, value, label, tier);
           }
-          customFeedCache.set(cacheKey, {
-            expiresAt: Date.now() + 8 * 60 * 1000,
-            items,
-          });
+          customFeedCache.set(cacheKey, items, CUSTOM_FEED_CACHE_TTL_MS);
           return items;
         } catch (err) {
           const reason =
             err instanceof Error ? err.message : "수집 중 오류 발생";
           errors.push({ id, reason });
-          return cached?.items ?? [];
+          return cached ?? [];
         }
       })
     );
